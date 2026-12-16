@@ -48,12 +48,12 @@ CODE_METADATA = {
     'UK_RF': {
         'name': 'Уголовный кодекс',
         'eo_number': '63-ФЗ',
-        'original_date': date(1996, 5, 24),
+        'original_date': date(1996, 6, 13),
     },
     'NK_RF': {
         'name': 'Налоговый кодекс',
         'eo_number': '146-ФЗ',
-        'original_date': date(2000, 7, 31),
+        'original_date': date(1998, 7, 31),
     },
     # Add more codes as needed
 }
