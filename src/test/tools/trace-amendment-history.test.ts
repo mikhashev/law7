@@ -9,7 +9,7 @@ import { executeTraceAmendmentHistory, TraceAmendmentHistoryInputSchema } from '
 vi.mock('../../db/consolidation_queries.js', () => ({
   getAmendmentChain: vi.fn(),
   getAmendmentApplications: vi.fn(),
-  getAmendmentApplicationCount: vi.fn(),
+  getAppliedArticleActNumbers: vi.fn(),
   getCodeArticleCount: vi.fn(),
   getCodeStructure: vi.fn(),
 }));
@@ -23,7 +23,7 @@ vi.mock('../../config.js', () => ({
 import {
   getAmendmentChain,
   getAmendmentApplications,
-  getAmendmentApplicationCount,
+  getAppliedArticleActNumbers,
   getCodeArticleCount,
   getCodeStructure,
 } from '../../db/consolidation_queries.js';
@@ -33,7 +33,7 @@ describe('trace-amendment-history tool', () => {
     vi.clearAllMocks();
     // amendment_applications is empty in the live database; individual tests
     // override this when they need a code that does have applied amendments.
-    vi.mocked(getAmendmentApplicationCount).mockResolvedValue(0);
+    vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set());
     // Default: the code IS imported; tests for an unimported code override this.
     vi.mocked(getCodeArticleCount).mockResolvedValue(551);
   });
@@ -181,6 +181,10 @@ describe('trace-amendment-history tool', () => {
         created_at: new Date('2024-01-01'),
       },
     };
+
+    beforeEach(() => {
+      vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set(mockAmendmentChain.versions.map(v => v.amendment_eo_number)));
+    });
 
     it('should return amendment history for specific article', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue(mockCodeStructure as any);
@@ -335,7 +339,7 @@ describe('trace-amendment-history tool', () => {
 
     it('should refuse to call a single snapshot a version history', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue(mockCodeStructure as any);
-      vi.mocked(getAmendmentApplicationCount).mockResolvedValue(0);
+      vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set());
       vi.mocked(getAmendmentChain).mockResolvedValue({
         article_number: '105',
         code_id: 'UK_RF',
@@ -395,9 +399,44 @@ describe('trace-amendment-history tool', () => {
       expect(answer).toContain(note);
     });
 
+    it.each([
+      ['NK_RF', '6.1', '(Дополнение статьей - Федеральный закон от 09.07.1999 № 154-ФЗ) (В редакции Федерального закона от 27.07.2006 № 137-ФЗ)'],
+      ['NK_RF', '34.1', '(Дополнение статьей - Федеральный закон от 09.07.1999 № 154-ФЗ) (Утратила силу - Федеральный закон от 29.06.2004 № 58-ФЗ)'],
+      ['NK_RF', '87.1', '(Дополнение статьей - Федеральный закон от 09.07.1999 № 154-ФЗ) (Утратила силу - Таможенный кодекс Российской Федерации от 28.05.2003 № 61-ФЗ)'],
+    ])('preserves the complete addition and subsequent revision or repeal for %s %s', async (code, number, note) => {
+      const args = { code_id: code, article_number: number };
+      const row = { ...mockAmendmentChain.versions[0], ...args, source: 'pravo.gov.ru',
+        amendment_eo_number: 'founding-act', article_text: 'Текст статьи. '.repeat(25) + '\n' + note };
+      const second = { ...row, id: 'second', version_date: new Date(2020, 0, 1) };
+      vi.mocked(getCodeStructure).mockResolvedValue(mockCodeStructure as any);
+      vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set());
+      vi.mocked(getAmendmentChain).mockResolvedValue({ ...args, versions: [row, second], current_version: second });
+      const result = await executeTraceAmendmentHistory(TraceAmendmentHistoryInputSchema.parse(args));
+      expect(result).toContain('**history_available**: false');
+      expect(result).toContain('**Stored record date**: 2020-01-01');
+      expect(result).toContain('**Source note from the stored text**: ' + note);
+      expect(result).not.toMatch(/## Version History|\[CURRENT\]|\*\*Amendment\*\*: founding-act/u);
+      const brief = await executeTraceAmendmentHistory(TraceAmendmentHistoryInputSchema.parse({ ...args, include_details: false }));
+      expect(brief).not.toContain(note);
+    });
+
+    it('distinguishes applied article versions and undated imports from the same publisher in one chain', async () => {
+      const base = { ...mockAmendmentChain.versions[2], source: 'pravo.gov.ru' };
+      const changed = { ...mockAmendmentChain.versions[0], source: 'pravo.gov.ru' };
+      const args = { code_id: base.code_id, article_number: base.article_number };
+      vi.mocked(getCodeStructure).mockResolvedValue(mockCodeStructure as any);
+      vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set([changed.amendment_eo_number]));
+      vi.mocked(getAmendmentChain).mockResolvedValue({ ...args, versions: [base, changed], current_version: changed });
+      const result = await executeTraceAmendmentHistory(TraceAmendmentHistoryInputSchema.parse(args));
+      expect(result).toContain('[CURRENT]');
+      expect(result).toContain('**Amendment**: ' + changed.amendment_eo_number);
+      expect(result).toContain('### [IMPORTED TEXT]');
+      expect(result).not.toContain('**Amendment**: ' + base.amendment_eo_number);
+    });
+
     it('should report versions and applied amendments when history really exists', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue(mockCodeStructure as any);
-      vi.mocked(getAmendmentApplicationCount).mockResolvedValue(150);
+      vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set(mockAmendmentChain.versions.map(v => v.amendment_eo_number)));
       vi.mocked(getAmendmentChain).mockResolvedValue(mockAmendmentChain as any);
 
       const input = {
@@ -408,7 +447,7 @@ describe('trace-amendment-history tool', () => {
       const result = await executeTraceAmendmentHistory(TraceAmendmentHistoryInputSchema.parse(input));
 
       expect(result).toContain('**Total Versions**: 3');
-      expect(result).toContain('**Amendments Applied**: 150');
+      expect(result).toContain('**Amendments Applied**: 3');
       expect(result).not.toContain('history not generated');
     });
 

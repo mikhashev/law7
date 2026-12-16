@@ -29,6 +29,7 @@ vi.mock('../db/consolidation_queries.js', () => ({
   getAmendmentChain: vi.fn(),
   getAmendmentApplications: vi.fn(),
   getAmendmentApplicationCount: vi.fn().mockResolvedValue(0),
+  getAppliedArticleActNumbers: vi.fn().mockResolvedValue(new Set()),
   getCodeStructure: vi.fn(),
   listConsolidatedCodes: vi.fn().mockResolvedValue([]),
 }));
