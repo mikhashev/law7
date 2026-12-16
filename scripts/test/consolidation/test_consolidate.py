@@ -44,11 +44,13 @@ class TestCodeMetadata:
         """Test UK_RF metadata."""
         assert "UK_RF" in CODE_METADATA
         assert CODE_METADATA["UK_RF"]["name"] == "Уголовный кодекс"
+        assert CODE_METADATA["UK_RF"]["original_date"] == date(1996, 6, 13)
 
     def test_code_metadata_nk_rf(self):
         """Test NK_RF metadata."""
         assert "NK_RF" in CODE_METADATA
         assert CODE_METADATA["NK_RF"]["name"] == "Налоговый кодекс"
+        assert CODE_METADATA["NK_RF"]["original_date"] == date(1998, 7, 31)
 
 
 class TestCodeConsolidatorInit:
