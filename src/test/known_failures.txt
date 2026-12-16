@@ -16,7 +16,8 @@
 # Remove an entry when the test is fixed. See scripts/tools/ci/README.md.
 
 [vitest]
-version=2.1.9
+version=5.1.2
+regenerated=2026-12-16 vitest 2.1.9 -> 5.1.2 bump; re-measured, 0 failures
 
 [tsc-files]
 version=5.9.3
