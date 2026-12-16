@@ -78,7 +78,7 @@ Any node can independently download the original from the specified URL and veri
 ### 5. Local Cache and AI Integration
 
 **Local Storage**:
-- Redis / SQLite / vector DB on user's device
+- PostgreSQL / SQLite / vector DB on user's device (Redis was removed on 2026-09-14)
 
 **AI Integration**:
 - RAG approach: AI reads current text + diff + context
@@ -151,6 +151,9 @@ As of the 2026-02-11 snapshot (measured 2026-09-14):
 
 ## Resources
 
+- [SCOPE.md](SCOPE.md) - Measured current state vs. design goals
+- [ROADMAP.md](ROADMAP.md) - Active development stages and out-of-scope list
+- [GLOSSARY.md](GLOSSARY.md) - Project vocabulary and authoritative definitions
 - [DATA_PIPELINE.md](DATA_PIPELINE.md) - Current data pipeline documentation
 - [DISCLAIMER.md](DISCLAIMER.md) - Legal disclaimer
 - [CONTRIBUTING.md](../CONTRIBUTING.md) - Development guidelines

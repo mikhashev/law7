@@ -1,217 +1,96 @@
 # Law7 Roadmap
 
-## Strategic Vision
-
-This document outlines the development roadmap for Law7.
-
-### Phase 1: Current Implementation (Russia) ✅
-
-**Status**: Operational
-
-As of the 2026-02-11 snapshot (measured 2026-09-14):
-
-- **Documents**: 1,136,605 Russian legal documents (2019-2026)
-- **Sources**:
-  - [pravo.gov.ru](http://pravo.gov.ru/) - Official Russian legal publication portal (primary)
-  - [kremlin.ru](http://kremlin.ru/) - Presidential decrees, Constitution
-  - [government.ru](http://government.ru/) - Government resolutions, procedure codes
-- **Codes**: 22 of 23 consolidated Russian legal codes imported (KAS_RF pending)
-- **MCP Tools**: 13 tools for legal document queries
-
-See [docs/DATA_PIPELINE.md](DATA_PIPELINE.md) for complete data pipeline documentation.
-
-### Phase 2: Consolidation Engine (In Progress)
-
-**Goal**: Transform law7 from a limited amendment database into a comprehensive Russian legal database with consolidated codes and full historical coverage (2011-present).
-
-**Architecture**:
-```
-pravo.gov.ru API (2011-present)
-    ↓
-Original Code Publication
-    ↓
-Fetch All Amendments Chronologically
-    ↓
-Consolidation Engine (Python)
-    ├─ Parse amendment text
-    ├─ Identify affected articles
-    ├─ Apply changes (add/modify/repeal)
-    └─ Resolve conflicts
-    ↓
-Consolidated Code with Version History
-    ↓
-PostgreSQL + Qdrant (embeddings per article)
-```
-
-**Status**:
-- ✅ Amendment parser (`scripts/consolidation/amendment_parser.py`)
-- ✅ Article diff engine (`scripts/consolidation/diff_engine.py`)
-- ✅ Version manager (`scripts/consolidation/version_manager.py`)
-- ✅ Consolidation orchestrator (`scripts/consolidation/consolidate.py`)
-- ✅ Database schema: `code_article_versions`, `amendment_applications`, `consolidated_codes`
-- ✅ TypeScript MCP tools: `get-code-structure`, `get-article-version`, `trace-amendment-history`
-- ⏳ Content importer for consolidated codes (needs implementation)
-
-**Benefits**:
-- Version history: Query any article as it existed on any date
-- Amendment tracking: See which law changed which article
-- Official source: Uses free pravo.gov.ru data (2011-present)
-
-### Phase 3: Future Vision (Global)
-
-**Status**: Planned - See [VISION.md](VISION.md)
-
-- Multi-country support
-- Decentralized data distribution (IPFS, libp2p)
-- Community verification system
-- Country adapter pattern for adding new jurisdictions
-- Delta updates and change tracking
+> **Single source of planned work.** This roadmap is the public plan for what comes next and what is deliberately out of scope.
+>
+> - **Why the project exists:** [docs/VISION.md](VISION.md)
+> - **What is true today (measured against the live snapshot):** [docs/SCOPE.md](SCOPE.md) — all coverage counts live there and nowhere else.
+> - **Project vocabulary:** [docs/GLOSSARY.md](GLOSSARY.md) — `Phase 1` and `Phase 2` are the two product phases; the execution steps inside `Phase 1` are **Stages**.
+> - **Open tasks ready to pick up:** [GitHub Issues](https://github.com/mikhashev/law7/issues) (`good first issue` and `help wanted`). See [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a large PR.
 
 ---
 
-## High Priority
+## Core Goal
 
-### [MVP] Complete Testing Flow
-- [x] Fix content sync to run without embeddings
-- [x] Build MCP server (13 tools implemented, see CLAUDE.md for the full list)
-- [x] Test content parsing from API metadata (test script: scripts/test_content_parsing.py)
-- [x] Database has 1,136,605 documents (2019-2026, as of the 2026-02-11 snapshot) - sufficient for MVP testing
-- [x] 22 of 23 legal codes imported (KAS_RF pending)
-- [ ] **Run content sync + embeddings** - See [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md)
-  ```bash
-  # Quick test with 100 docs
-  uv run python scripts/sync/content_sync.py --limit 100 --recreate-collection
+Build a verifiable, transport-neutral carrying layer for legislation: a cryptographic provenance chain from official government publications through consolidation to point-in-time article text, published with a signed manifest that anyone can independently verify without trusting us.
 
-  # Full run with 1.1M+ docs
-  uv run python scripts/sync/content_sync.py --recreate-collection
-  ```
-- [ ] Test all 13 MCP tools with real data
+Russia is the first jurisdiction (`Phase 1` proof of concept), not the whole product. Everything in the carrying layer — identifiers, provenance schema, manifest format, and verification CLI — is designed to stay country- and transport-neutral so additional jurisdictions attach as country adapters (`Phase 2`).
 
-### Data Coverage Check
-- [x] **COMPLETED**: Add consolidation engine infrastructure
-  - [x] Amendment parser: extracts article changes from amendment text
-  - [x] Diff engine: applies modifications, additions, repeals
-  - [x] Version manager: tracks and queries article version history
-  - [x] Consolidation orchestrator: coordinates consolidation process
-  - [x] Database schema: code_article_versions, amendment_applications, consolidated_codes
-- [x] **COMPLETED**: Update TypeScript models and MCP tools (Phase 7)
-  - [x] **COMPLETED**: HTML scraper for detailed amendment text
-  - [x] Extracts publication dates from text: "Дата опубликования: 29.12.2025"
-  - [x] Removes duplicate text from nested HTML elements
-  - [x] TypeScript MCP tools for consolidated code queries (get-code-structure, get-article-version, trace-amendment-history)
-- [ ] **NEXT PHASE**: Content importer for consolidated codes (Phase 8)
-  - [ ] Fetch original code from pravo.gov.ru for consolidation (consolidate.py line 92: TODO)
-  - [ ] Test consolidation with real data
-- [x] **COMPLETED**: Add remaining major Russian legal codes to the database
-  - [x] **Civil Code** (Гражданский кодекс) - Parts 1, 2, 3, 4 - 1,732 articles
-  - [x] **Criminal Code** (Уголовный кодекс) - 534 articles
-  - [x] **Tax Code** (Налоговый кодекс) - Parts 1 and 2 - 21 articles
-  - [x] **Administrative Code** (КоАП) - 414 articles
-  - [x] **Family Code** (Семейный кодекс) - 177 articles
-  - [x] **Housing Code** (Жилищный кодекс) - 198 articles
-  - [x] **Land Code** (Земельный кодекс) - 61 articles
-  - [x] **Constitution** (Конституция) - 34 articles
-  - [x] **Civil Procedure Code** (ГПК) - 494 articles
-  - [x] **Arbitration Procedure Code** (АПК) - 418 articles
-  - [x] **Criminal Procedure Code** (УПК) - 553 articles
-- [x] **COMPLETED**: Check if codes can be imported from official sources
-  - [x] kremlin.ru (official publication portal) - primary source
-  - [x] pravo.gov.ru (official publication portal) - fallback
-  - [x] government.ru - fallback for some codes
-- [x] **COMPLETED**: Document the source URLs for code imports (see CODE_METADATA)
+**Operating principles:**
+1. **Honesty before features.** A tool that refuses explicitly is better than one that returns plausible-looking text for the wrong date or an unimported code.
+2. **Measurable experiments, not hand-waved milestones.** Every stage ends with a reproducible check or a published map of where automation breaks.
+3. **Standards over private vocabularies.** Target ELI-style URIs and Akoma Ntoso (`textualMod`) rather than inventing bespoke amendment formats.
+4. **Store rather than adjudicate.** Transitional provisions and official interpretations are stored as data; deciding which rule applies to a dispute is out of scope.
+5. **Publish the unapplied backlog.** Silent partial consolidation is worse than an explicit backlog of amendments not yet applied.
 
-## Medium Priority
+---
 
-### Consolidation Engine ✅ INFRASTRUCTURE COMPLETED
-**Status**: Core infrastructure is in place, needs content import
+## Phase 1: Verifiable Carrying Layer (Russia PoC)
 
-**Completed (Phase 1-6)**:
-- [x] Historical sync support (2011-2022 via `initial_sync.py --start-date`)
-- [x] Database schema for consolidation (3 tables + indexes)
-- [x] 8 core Russian codes metadata in database
-- [x] Amendment parser (`scripts/consolidation/amendment_parser.py`)
-- [x] Article diff engine (`scripts/consolidation/diff_engine.py`)
-- [x] Version manager (`scripts/consolidation/version_manager.py`)
-- [x] Consolidation orchestrator (`scripts/consolidation/consolidate.py`)
+### Completed Foundation (Stages −1 to 2, plus 3.0a / 3.0c)
 
-**Next Steps (Phase 8)**:
-- [x] HTML scraper for detailed amendment text (completed)
-- [x] TypeScript/MCP tools for consolidated code queries (completed)
-- [ ] Content importer for consolidated codes (fetch original code from pravo.gov.ru)
-- [ ] Test consolidation with real data
+| Stage | Summary | Status |
+|---|---|---|
+| **Stage −1 — Anchor reconnaissance** | Probed `publication.pravo.gov.ru` liveness across eras, verified detached GOST CAdES-BES signatures (`/file/sig`) on sampled regional publications (vs. absent on sampled federal ones), and tested third-party corpus verification against `legalize-uk`. | Done |
+| **Stage 0 — Public-repo hygiene** | Removed credential leak from debug logs, fixed AGPL-3.0 + Section 7 linking exception layout, enabled Dependabot (ignoring semver-major), added `v0.1.0` / `v0.1.1` tags, added GitHub Actions CI with version-pinned gates (`tsc`, `vitest`, `ruff`, `pytest`). | Done |
+| **Stage 1 — MCP tool honesty** | Wired Zod input validation into `src/server.ts`, added explicit refusals (`history_available: false`, `code_available: false`, `article_found: false`, frozen-corpus notice), removed dead Redis and `use_hybrid` code, fixed regional KoAP SQL schema mismatch and Qdrant count. | Done |
+| **Stage 2 — Scope & Glossary** | Published measured [SCOPE.md](SCOPE.md) and owner-attributed [GLOSSARY.md](GLOSSARY.md) with an automated citation/format checker (`scripts/tools/check_glossary.py`). | Done |
+| **Stages 3.0a / 3.0c — Code anchors & horizon** | Anchored all consolidated code rows to their verified founding official acts and explicit referents (migrations `003` and `004`), added seed-drift tests, and documented the Russian anchor horizon (~2011/2012) and the `available` vs. `signed` split in [SCOPE.md](SCOPE.md). | Done |
 
-**Benefits**:
-- **Version history**: Query any article as it existed on any date
-- **Amendment tracking**: See which law changed which article
-- **Official source**: Uses free pravo.gov.ru data (2011-present)
+---
 
-### Embeddings Model Upgrade ✅ COMPLETED
-**Current**: `deepvk/USER2-base` (768 dims, CUDA-accelerated)
+### Stage 3 — Provenance to the Official Source *(Current Focus)*
 
-**Completed Changes:**
-- [x] Updated `.env`: `EMBEDDING_DEVICE=cuda`, `EMBEDDING_MODEL=deepvk/USER2-base`
-- [x] Updated `pyproject.toml`: Added `torch` with CUDA support
-- [x] Updated `scripts/indexer/embeddings.py`: Added prompt_name support for USER2-base
-- [x] Changed Qdrant vector size from 1024 to 768
-- [x] Tested embeddings generation with GPU (RTX 3060 12GB)
+Prove the first hop of the provenance chain — `official artifact → stored bytes → signature / hash → signed manifest → independent verification` — before attempting full consolidation.
 
-**Benefits:**
-- **8192 token context** - Can process full legal documents without chunking
-- **Russian-specific** (RuModernBERT based) - Optimized for Russian text
-- **3.7x faster** (149M params vs 560M)
-- **GPU-accelerated** on RTX 3060 12GB
+1. **Canonical bytes rule & determinism:** Add `.gitattributes` (LF, UTF-8 without BOM), pin extractor output normalization, and add a determinism test ("run twice -> identical bytes") before recording the first hashes. *(Maintainer-led.)*
+2. **Provenance schema migration:** Take the next free migration number in `docker/postgres/migrations/` to add per-document provenance fields: `source_sha256`, `source_retrieved_at`, `source_bytes_len`, raw `.sig` bytes + `sig_sha256`, per-document signature status (`content_bound`, `chain_validation: not_performed`, `signer_authority: observed`), `verifier_id@version`, and retention of replaced files ("Взамен разосланного"). Never infer signature status from `eo_number` prefix. *(Design / maintainer-led.)*
+3. **Detached GOST signature verifier (`verify_sig.py`) & sample backfill:** Pure-Python CAdES-BES verifier normalizing all three portal encodings (DER, base64, non-standard PEM), verified offline on fixtures; capture a stratified 10,000-document backfill starting from the oldest regional publications first.
+4. **Manifest v0 + ADR (TAF/TUF vs. transparency log):** Decide between TAF/TUF and a transparency log (e.g., Sigstore Rekor) in an ADR, define manifest v0 (`doc_id → source_sha256 → text_hash → extractor/consolidator@version`), and publish the signed manifest alongside a tagged release. *(Design / maintainer-led.)*
+5. **Independent verifier (`verify.py`):** Standalone script that downloads `N` random official URLs from a published manifest without access to our database, checks hashes/signatures, and reports match rate plus a classified list of discrepancies.
+6. **Expose provenance in MCP:** Return source URL, `source_sha256`, `retrieved_at`, and signature status from `get-law` (or a dedicated verification view) so calling agents know how to verify an answer.
 
-**To re-generate all embeddings:**
-```bash
-# Already tested with 5 documents - working
-# For full 4,600 documents:
-uv run python scripts/sync/content_sync.py --recreate-collection
-```
+---
 
-### OCR Enhancement (See question)
-- [ ] Install Tesseract OCR for scanned PDFs
-- [ ] Test OCR quality on Russian legal documents
-- [ ] Add OCR fallback for documents with short API metadata
+### Stage 4 — Consolidation Experiment (GK RF Part 1, then NK RF Part 1 + KAS_RF)
 
-Question: Can we use https://huggingface.co/Qwen/Qwen3-VL-Embedding-8B or from ollama running loccaly for this ?
+Measure where automated consolidation succeeds and where it breaks, rather than pretending full automation exists. Order: **verify stored data first (`4-A1`), then test the engine on today (`4-A2`), then measure point-in-time `2015-01-01` (`4-B`)**.
 
-## Low Priority
+1. **Complete & clean base code coverage:**
+   - Import `KAS_RF` (Administrative Procedure Code, Federal Law of 08.03.2015 No. 21-FZ — the only registered code still at zero imported articles).
+   - Systemically repair collapsed superscript article numbers and generalize the HTML `<sup>` parser across all affected codes (KoAP, Tax Code Part 2, Civil Code Part 4, Labor Code).
+2. **`textualMod` amendment schema:** Redesign `amendment_applications` around Akoma Ntoso `textualMod` concepts (change type, source act, target article, old/new text, three time axes: signed / published / entry into force). *(Design / maintainer-led.)*
+3. **Stage 4-A1 (data check) & Stage 4-A2 (engine check on today):** Compare stored Civil Code Part 1 (`GK_RF`) articles against the official current wording (`actual.pravo.gov.ru`, noting its 01.07.2022 consolidated-channel window), then reconstruct `GK_RF` from primary publications and measure discrepancies.
+4. **Stage 4-B (point-in-time gate for `2015-01-01`):** Document what pre-2019 primary inputs can actually be fetched programmatically before running consolidation; record parsed / applied / rejected / conflicted counts per amendment and publish the **unapplied-amendment backlog** in `get-code-structure` and the manifest.
+5. **Second target code:** Repeat for Tax Code Part 1 (`NK_RF`).
 
-### MCP Server Enhancements
-- [x] **Improved keyword search**: OR fallback when AND returns no results (2025-01-21)
-- [ ] Implement hybrid search (keyword + semantic combined)
-  - Note: the `use_hybrid` parameter was never implemented and was removed from the schema on 2026-09-14; search is keyword-only until embeddings are wired
-  - Requires: Embedding generation in MCP server (currently only in Python pipeline)
-  - Requires: Combine Qdrant semantic + PostgreSQL keyword results
-- [ ] Add document summarization tool
-- [ ] Add document comparison tool
-- [ ] Add date range filtering in query-laws tool
-  - Note: `getDocumentsByDateRange()` function exists in postgres.ts but not exposed as MCP tool
+---
 
-### Code Import Issues
-- [ ] **Fix KoAP_RF (Administrative Code) import**
-  - **Issue**: Currently contains Budget Code (БК РФ) content instead of Administrative Code (КоАП РФ) content
-  - **Root cause**: pravo_nd (102074277) may be incorrect, or kremlin.ru source not accessible
-  - **Blocked**: kremlin.ru not responding from current network, pravo.gov.ru timing out
-  - **Action needed**: Retry when government sites accessible, or find correct official source URL
+### Stage 5 — Freshness as a Contract
 
-### Data Pipeline
-- [ ] **URGENT**: Fix historical sync date range filtering
-  - **Issue**: `initial_sync.py --start-date 2011-01-01 --end-date 2022-08-28` doesn't filter by date
-  - **Root cause**: API returns all documents (1.6 million total, 53,142 pages) in reverse chronological order
-  - **Current behavior**: Syncs from newest (2026) → oldest, taking 100+ hours for full sync
-  - **Proposed solution**: Reverse pagination - start from last page (oldest docs) and move forward
-  - **Filtering needed**: Consider document type, block, or other filters to reduce scope
-  - **Notes**:
-    - 1,136,605 documents already synced (2019-2026, as of the 2026-02-11 snapshot) - sufficient for current testing
-    - API response: `itemsTotalCount: 1594246`, `pagesTotalCount: 53142`
-    - See `data/raw/Documents.json` for API structure
-- [ ] Add incremental sync (only new documents)
-- [ ] Add change detection via text_hash
-- [ ] Add retry logic for failed API requests
-- [ ] Add progress resumption after interruption
+1. Run scheduled incremental sync (`initial_sync` / `content_sync`) with a recorded sync log exposed by `get-statistics` (replacing `sync_log: none`).
+2. Catch up the corpus gap since the frozen snapshot documented in [SCOPE.md](SCOPE.md).
+3. Publish a refreshed public database backup with SHA-256 and signed manifest, updating [SCOPE.md](SCOPE.md) and [BACKUP_RESTORE.md](BACKUP_RESTORE.md) from measured output.
 
-### Performance
-- [ ] Optimize batch sizes for RTX 3060
-- [ ] Add concurrent processing for embeddings
-- [ ] Add caching for frequently accessed documents
+---
+
+## Phase 2: International Layer & Public Release *(Planned)*
+
+See [docs/VISION.md](VISION.md) for the long-term global architecture.
+
+1. **Canonical identifiers & Akoma Ntoso export:** Add ELI/AKN-style URIs alongside private `code_id` keys and export consolidated code versions as XSD-valid Akoma Ntoso XML.
+2. **Country adapter contract:** Finalize the jurisdiction adapter interface (including per-adapter `anchor_horizon`) in an ADR based on two real adapters (Russia + the UK `legalize-uk` verification).
+3. **Second full country adapter:** Select a second jurisdiction that offers an official point-in-time oracle, an open API, and an open text license (candidates: Austria RIS, UK `legislation.gov.uk`, Canada).
+4. **Point-in-time benchmark & `v0.2` release:** Publish a verified dated-question benchmark (200–300 questions comparing raw LLM vs. plain RAG vs. version-selected Law7), publish the MCP server package, and register it in MCP directories.
+
+---
+
+## What We Are NOT Doing Right Now
+
+To keep the proof of concept focused on provenance and verifiable history, pull requests in the following areas are out of scope during Phase 1 Stages 3–4 unless agreed in an issue first:
+
+- **Full-corpus embeddings / semantic search:** `query-laws` is explicitly keyword-only until version selection works symbolically; generating embeddings across the full document corpus is deferred.
+- **Regional legislation & broad court scrapers:** Regional KoAP ingestion and multi-court scrapers (`kad.arbitr.ru`, `sudrf.ru`) wait until federal provenance and consolidation work end-to-end.
+- **P2P transport, blockchain, or messenger coupling:** Verification works through hashes and signed manifests; distribution transport stays pluggable and out of scope for now.
+- **New MCP tools beyond the existing 13:** Making the current tools truthful, well-validated, and provenance-aware takes priority over expanding the tool surface.
+- **Second country adapter before Stages 3–4:** Adding another jurisdiction before provenance and consolidation are proven would only copy unverified third-party consolidations.
+- **Monetization or paid tiers:** Never. Legislation is public; Law7 stays free and open under AGPL-3.0 (with the Section 7 linking exception).

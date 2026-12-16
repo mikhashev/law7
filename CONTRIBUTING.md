@@ -1,103 +1,108 @@
 # Contributing to Law7
 
-Thanks for your interest in contributing! This guide explains how to get involved.
+Thank you for looking. This page has everything you need to propose and land a change.
 
-## Getting Started
+## Before You Start
 
-1. Fork the repository and clone it locally
-2. Install dependencies:
+- **Small fixes** (a bug, a typo, a broken link, a missing test): open a pull request directly against `main`.
+- **Anything larger** (a new feature, a database migration, a change to MCP tool output contracts, a new dependency): open an [issue](https://github.com/mikhashev/law7/issues) first so scope and design are agreed before you write the code.
+- **Looking for something to work on?** Read [docs/ROADMAP.md](docs/ROADMAP.md) (especially *What We Are NOT Doing Right Now*) and check open issues labelled [`good first issue`](https://github.com/mikhashev/law7/labels/good%20first%20issue) or [`help wanted`](https://github.com/mikhashev/law7/labels/help%20wanted).
+- **Security problems:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 
-**TypeScript (MCP Server):**
+## How the Project Thinks
+
+Read the repository top-down before changing behaviour:
+
+1. [docs/VISION.md](docs/VISION.md) — why the project exists (`Phase 1` Russia PoC -> `Phase 2` global verifiable layer).
+2. [docs/SCOPE.md](docs/SCOPE.md) — what is true today, measured against the live database snapshot. Coverage counts live here and nowhere else; never invent or estimate counts from memory.
+3. [docs/ROADMAP.md](docs/ROADMAP.md) — what comes next and what is deliberately deferred.
+4. [docs/GLOSSARY.md](docs/GLOSSARY.md) — the project's words and who owns each definition. Check it before naming a file, column, badge, or concept (for example, `snapshot` means a frozen state of the whole corpus, not a single article row; `Phase 1`/`Phase 2` are the product phases, while `Phase 0/7A/7C` are legacy labels not used in new text).
+5. Code, schemas, and tests.
+
+Two core rules guide reviews:
+- **Refuse honestly rather than returning plausible-looking wrong answers.** When history or data is missing, state what is missing and why.
+- **Every recorded claim carries its frame of reference** ([docs/SCOPE.md](docs/SCOPE.md) §2.1): instrument/version for measurements, source and retrieval date for external data.
+
+## Set Up and Run the Checks
+
+All commands start from the repository root.
+
+### TypeScript (MCP Server — `src/`)
+
 ```bash
-npm install
+npm ci
 npm run build
+npm test
 ```
 
-**Python (Data Pipeline):**
+### Python (Data Pipeline — `scripts/`)
+
+Use `uv`, never `pip` directly:
+
 ```bash
 uv sync
+uv run pytest -q
+uv run ruff check scripts/
 ```
 
-3. Start Docker services:
+### CI Gates (What GitHub Actions Checks)
+
+CI (`.github/workflows/ci.yml`) runs version-pinned allowlist gates documented in [scripts/tools/ci/README.md](scripts/tools/ci/README.md). Run them locally before opening a PR so new lint warnings, type errors, or test failures do not turn CI red:
+
+```bash
+python scripts/tools/ci/check_tsc.py
+python scripts/tools/ci/check_vitest.py
+uv run python scripts/tools/ci/check_ruff.py
+uv run python scripts/tools/ci/check_pytest.py
+```
+
+If you edit [docs/GLOSSARY.md](docs/GLOSSARY.md), also run its shape checker:
+
+```bash
+uv run python scripts/tools/check_glossary.py docs/GLOSSARY.md
+```
+
+### Docker Services (Optional for Offline Unit Tests)
+
+Unit tests run offline without Docker. If you need a live database (PostgreSQL on port `5433`, Qdrant on port `6333`; Redis was removed on 2026-09-14):
+
 ```bash
 cd docker
-docker-compose up -d
+docker compose up -d
 ```
 
-4. Run dev server:
+See [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) to restore the public database snapshot, and test the MCP server with:
+
 ```bash
-npm run dev
+npx @modelcontextprotocol/inspector node dist/index.js
 ```
 
-## Development Process
+## Testing & Database Migration Rules
 
-1. Create a new branch for your changes from `main`
-2. Make changes following existing code style and conventions
-3. Test changes locally
-4. Update documentation as needed
-5. Use clear commit messages (see [Conventional Commits](#commit-conventions))
-6. Submit a pull request
-7. PRs will be reviewed by maintainers
+- **Tests with every fix:** A bug fix comes with a test that fails without the fix, plus at least one neighbouring-input check (adjacent format, boundary value, or negative case) so the fix does not break the case next to the one reported.
+- **Database migrations (`docker/postgres/migrations/`):**
+  - Open an issue first if adding a new migration.
+  - Pick the **next free numeric prefix** at the time of work (historical `001`–`003` filenames already contain duplicates, so prefix numbers are not a strict global sequence).
+  - Write migrations to be **idempotent and self-guarded** (re-running on an already-migrated database must be a no-op, and updates must verify preconditions rather than assuming row state).
+  - Keep `docker/postgres/init.sql` in sync when changing schema or seeded rows.
+- **Code style:**
+  - TypeScript: strict mode (`tsc` must pass with 0 errors).
+  - Python: `black` (line-length 100) and `ruff` (must not increase the finding count in `scripts/test/known_failures.txt`).
+  - Cross-platform paths: use `pathlib.Path` / Node `path`; CI runs on Ubuntu while contributors also run on Windows and macOS.
 
-## Commit Conventions
+## Commits and Pull Requests
 
-This project uses **Conventional Commits** format:
-
-```
-<type>(<scope>): <description>
-```
-
-**Types:**
-- `feat` - New feature
-- `fix` - Bug fix
-- `docs` - Documentation changes
-- `refactor` - Code refactoring
-- `test` - Test additions or changes
-- `chore` - Build, tooling, dependency updates
-
-**Examples:**
-```
-feat(db): add connection pooling for PostgreSQL
-fix(crawler): handle rate limiting errors from pravo.gov.ru
-docs(readme): update installation instructions
-```
-
-## Code Style
-
-### TypeScript
-- Strict mode enabled
-- Use `prettier` for formatting
-- Run `npm run build` before committing
-
-### Python
-- Use `black` formatter (line-length: 100)
-- Use `ruff` for linting
-- Run tests: `uv run pytest`
-
-## Testing
-
-- **MCP Server:** Test with `npx @modelcontextprotocol/inspector node dist/index.js`
-- **Python:** Run `uv run pytest`
-- **Database:** Ensure PostgreSQL, Qdrant, and Redis are running
+- **Write in English** using **Conventional Commits**: `<type>(<scope>): <description>` (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`).
+- Reference related issues and PRs explicitly as `issue #12` or `PR #12` rather than bare `#12`.
+- **Keep PRs focused on one problem.** If an audit finds two unrelated defects (for example, an MCP refusal wording bug and a parser/migration issue), split them into separate PRs.
+- **No private data** in code, tests, fixtures, or commit messages (no credentials, tokens, real personal paths, or live `.env` values).
+- **No DCO sign-off is required** at this stage.
 
 ## AI-Assisted Development
 
-If you're using AI assistants (Claude Code, Cursor) for development, see [docs/AI_WORKFLOW.md](docs/AI_WORKFLOW.md) for AI-specific guidelines and workflows.
+If you use AI coding assistants, see [docs/AI_WORKFLOW.md](docs/AI_WORKFLOW.md). Every claim in a PR description (test counts, official legal citations, database row checks) must be verified directly rather than inferred.
 
-## Code of Conduct
+## Code of Conduct & License
 
-This project follows our [Code of Conduct](CODE_OF_CONDUCT.md). Please read it before contributing.
-
-## Security
-
-If you find a security vulnerability, please refer to our [Security Policy](SECURITY.md) for reporting instructions.
-
-## Questions?
-
-- Feel free to [open an issue](https://github.com/mikhashev/law7/issues) for questions
-- Check existing issues for similar discussions
-- Review [docs/](docs/) for additional documentation
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the [AGPL-3.0 license](LICENSE).
+- Participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- By contributing, you agree that your contributions are licensed under the repository's [AGPL-3.0 license](LICENSE) with the Section 7 linking exception ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)). No CLA or copyright assignment is required.
