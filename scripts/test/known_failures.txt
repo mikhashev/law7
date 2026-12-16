@@ -15,7 +15,8 @@
 # Remove an entry when the test is fixed. See scripts/tools/ci/README.md.
 
 [pytest]
-version=8.4.2
+version=9.2.0
+regenerated=2026-12-16 pytest 8.4.2 -> 9.2.0 bump (supersedes #94)
 
 [ruff]
 version=0.16.10
