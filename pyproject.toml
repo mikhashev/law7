@@ -19,7 +19,7 @@ dependencies = [
     "tqdm>=4.66.4,<5.0.0",
     "python-dotenv>=1.0.1,<2.0.0",
     "pytesseract>=0.3.13,<0.4.0",
-    "Pillow>=11.1.0,<12.0.0",
+    "Pillow>=13.0.0,<14.0.0",
     "torch>=2.0.0,<3.0.0",
     # imported by country_modules/russia/sync/content_sync.py; was missing from
     # the Poetry config and had to be installed by hand
