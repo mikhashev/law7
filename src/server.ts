@@ -9,7 +9,7 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { ZodTypeAny, z } from 'zod';
+import type { ZodType, z } from 'zod';
 
 // Import tools
 import { queryLawsTool, executeQueryLaws, QueryLawsInputSchema } from './tools/query-laws.js';
@@ -45,7 +45,7 @@ import { config } from './config.js';
  * caller that omitted an optional argument got `undefined` instead of the
  * default the tool description promised.
  */
-interface ToolHandler<S extends ZodTypeAny> {
+interface ToolHandler<S extends ZodType> {
   schema: S;
   execute: (input: z.infer<S>) => Promise<string>;
 }
@@ -55,11 +55,11 @@ interface ToolHandler<S extends ZodTypeAny> {
  * one registry (`ToolHandler<S>` is invariant in `S` and cannot be widened).
  */
 interface AnyToolHandler {
-  schema: ZodTypeAny;
+  schema: ZodType;
   execute: (input: any) => Promise<string>;
 }
 
-function handler<S extends ZodTypeAny>(
+function handler<S extends ZodType>(
   schema: S,
   execute: (input: z.infer<S>) => Promise<string>
 ): ToolHandler<S> {
@@ -92,10 +92,10 @@ const TOOL_HANDLERS: Record<string, AnyToolHandler> = {
 /**
  * Render zod issues as one readable line per problem.
  */
-function formatZodIssues(issues: { path: (string | number)[]; message: string }[]): string {
+function formatZodIssues(issues: readonly { path: PropertyKey[]; message: string }[]): string {
   return issues
     .map((issue) => {
-      const path = issue.path.length > 0 ? issue.path.join('.') : '(root)';
+      const path = issue.path.length > 0 ? issue.path.map(String).join('.') : '(root)';
       return `  - ${path}: ${issue.message}`;
     })
     .join('\n');
@@ -172,7 +172,7 @@ export function createServer(): Server {
             type: 'text',
             text:
               `Error: Invalid arguments for tool "${name}":\n` +
-              formatZodIssues(parsed.error.issues as { path: (string | number)[]; message: string }[]),
+              formatZodIssues(parsed.error.issues),
           },
         ],
         isError: true,
