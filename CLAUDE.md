@@ -57,7 +57,7 @@ cd docker
 ## Installation
 
 ### Prerequisites
-- Python 3.11+ with [uv](https://docs.astral.sh/uv/)
+- Python 3.11.5+ with [uv](https://docs.astral.sh/uv/)
 - Node.js 18+ with npm
 - Docker & Docker Compose
 
