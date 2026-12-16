@@ -3,7 +3,7 @@
  * Handles vector storage and similarity search for legal documents
  */
 
-import { QdrantClient } from '@qdrant/js-client-rest';
+import { QdrantClient, type Schemas } from '@qdrant/js-client-rest';
 import { config } from '../config.js';
 
 // Types for Qdrant operations
@@ -72,8 +72,11 @@ export async function search(
 
   const { limit = 10, scoreThreshold, filter } = options;
 
-  const searchResult = await client.search(config.qdrant.collectionName, {
-    vector: queryVector,
+  // The Query API replaces the removed `client.search()` (gone in
+  // @qdrant/js-client-rest 1.19). Same request semantics: nearest neighbours
+  // of `queryVector`, same filter/threshold/limit, payload not requested.
+  const response: Schemas['QueryResponse'] = await client.query(config.qdrant.collectionName, {
+    query: queryVector,
     limit,
     score_threshold: scoreThreshold,
     filter: filter ? {
@@ -84,7 +87,7 @@ export async function search(
     } : undefined,
   });
 
-  return searchResult.map((result) => ({
+  return response.points.map((result: Schemas['ScoredPoint']) => ({
     id: result.id as string,
     score: result.score || 0,
     payload: result.payload as Record<string, any> | undefined,
