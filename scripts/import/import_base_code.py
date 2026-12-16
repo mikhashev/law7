@@ -21,11 +21,15 @@ Configuration:
 """
 
 import argparse
+import hashlib
+import json
 import logging
 import re
 import sys
 import time
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin
 
@@ -307,8 +311,8 @@ KNOWN_ARTICLE_RANGES = {
     'NK_RF_2': (143, 432),
     'KoAP_RF': (1, 890),
     'SK_RF': (1, 170),
-    'ZhK_RF': (1, 165),
-    'ZK_RF': (1, 85),
+    'ZhK_RF': (1, 202),
+    'ZK_RF': (1, 107),
     'APK_RF': (1, 418),
     'GPK_RF': (1, 494),
     'UPK_RF': (1, 553),
@@ -317,7 +321,7 @@ KNOWN_ARTICLE_RANGES = {
     'UIK_RF': (1, 200),
     'VZK_RF': (1, 150),
     'VDK_RF': (1, 100),
-    'LK_RF': (1, 120),
+    'LK_RF': (1, 123),
     'KAS_RF': (1, 350),
 }
 
@@ -779,6 +783,19 @@ def _generate_dot_candidates(article_number: str) -> List[str]:
     return candidates
 
 
+def _integer_fits_between(number: int, previous: Optional[str], following: Optional[str]) -> bool:
+    """Check a whole article against its neighbours, including nested insertions."""
+    pattern = r"(\d+)((?:[.-]\d+)*)"
+    before = re.fullmatch(pattern, previous or "")
+    after = re.fullmatch(pattern, following or "")
+    if not before or not after:
+        return False
+
+    # All insertions under N follow article N and precede article N + 1.
+    upper = int(after[1])
+    return int(before[1]) < number and (number < upper or (number == upper and bool(after[2])))
+
+
 def try_consultant_reference_correction(
     article_number: str,
     code_id: str,
@@ -819,6 +836,9 @@ def try_consultant_reference_correction(
     if not article_number.isdigit():
         return None, warnings
 
+    if _integer_fits_between(int(article_number), prev_article, next_article):
+        return None, warnings
+
     # Fetch consultant articles if not provided
     if consultant_articles is None:
         # Check module-level cache first
@@ -837,25 +857,10 @@ def try_consultant_reference_correction(
                 return None, warnings
             logger.info(f"Cached {len(consultant_articles)} consultant articles for {code_id}")
 
-    # CRITICAL FIX: Check if original article fits in sequence before correcting
-    # If article_number fits between prev and next, it's already correct!
-    # Example: "231" with prev=230, next=232 is article 231, NOT 23.1
-    if prev_article and next_article:
-        try:
-            original_parsed = _article_parser.parse(article_number)
-            prev_parsed = _article_parser.parse(prev_article)
-            next_parsed = _article_parser.parse(next_article)
-            # If original fits in sequence, skip correction
-            if prev_parsed < original_parsed < next_parsed:
-                logger.debug(
-                    f"[{code_id}] Article '{article_number}' fits in sequence "
-                    f"({prev_article} < {article_number} < {next_article}), "
-                    f"skipping consultant correction"
-                )
-                return None, warnings
-        except ValueError:
-            # If parsing fails, continue to consultant correction
-            pass
+    # The contents can list both 121 and 12.1. An exact match supports the printed
+    # number when the preceding context check could not identify a missing dot.
+    if article_number in consultant_articles:
+        return article_number, warnings
 
     # Generate all possible dot-notation candidates
     candidates = _generate_dot_candidates(article_number)
@@ -875,22 +880,9 @@ def try_consultant_reference_correction(
         )
         return corrected, warnings
 
-    # If multiple matches, prefer the one with MORE dots (proper sub-article format)
-    # Example: prefer "23.1" (1 dot) over "231" (0 dots)
-    # The original dotless format should only be used as fallback
+    # When only dotted candidates match, retain the most specific insertion.
     if len(matching_candidates) > 1:
-        # Separate into corrected (with dots) and original (without dots)
-        with_dots = [c for c in matching_candidates if '.' in c]
-
-        # If we have corrected versions with dots, prefer those
-        # Sort by MORE dots first (more specific sub-article format)
-        if with_dots:
-            with_dots.sort(key=lambda x: x.count('.'), reverse=True)
-            corrected = with_dots[0]
-        else:
-            # Only have dotless versions, use first
-            corrected = matching_candidates[0]
-
+        corrected = max(matching_candidates, key=lambda candidate: candidate.count('.'))
         warnings.append(
             f"Consultant-corrected: '{article_number}' -> '{corrected}' "
             f"(multiple matches, chose {len(matching_candidates)} options)"
@@ -936,16 +928,11 @@ def try_range_correction(
     if '.' in article_number:
         return article_number, warnings
 
-    # Step 2: Check if it's a pure number within valid range (no correction needed)
-    # This prevents converting valid sequential articles like 11, 12, 71 to 1.1, 1.2, 7.1
-    # Use strict max_article range to catch sub-articles with deleted parent articles
-    # Example: 1061 should become 106.1 (article 106 was deleted, but 106.1 remains)
+    # An in-sequence whole article remains valid when a code outgrows its known range.
     if article_number.isdigit():
         num = int(article_number)
-        if min_article <= num <= max_article:
+        if min_article <= num <= max_article or _integer_fits_between(num, prev_article, next_article):
             return article_number, warnings
-        # If num exceeds max_article, it's likely a malformed sub-article
-        # Fall through to candidate generation for dot insertion correction
 
     # Step 2.5: For hyphenated articles, check if base part should be corrected first
     # If the base would be corrected (e.g., "1237" → "123.7"), apply same correction to hyphenated
@@ -1098,7 +1085,9 @@ def validate_and_correct_article_number(
     code_id: str,
     prev_article: Optional[str] = None,
     next_article: Optional[str] = None,
-    source: str = "pravo"
+    source: str = "pravo",
+    *,
+    printed_number: bool = False,
 ) -> tuple[str, List[str]]:
     """
     Validate and potentially correct article numbers from source documents.
@@ -1122,6 +1111,15 @@ def validate_and_correct_article_number(
     """
     warnings: List[str] = []
     original = article_number
+
+    # Markup is direct evidence of an inserted component, even on a source
+    # whose flattened numbers would otherwise need heuristic correction.
+    if printed_number:
+        return article_number, warnings
+    if (source != "pravo" or code_id == "KoAP_RF") and re.fullmatch(
+        r"\d+\.\d+\.\d+(?:-\d+)?", article_number
+    ):
+        return article_number, warnings
 
     # Step 1: Handle HTML hierarchy encoding (ONLY for pravo.gov.ru)
     # Multi-dot numbers from government.ru and kremlin.ru are valid legal notation - preserve them
@@ -1201,6 +1199,65 @@ def validate_and_correct_article_number(
     warnings.extend(range_warnings)
 
     return corrected, warnings
+
+
+def _parse_code_html(html: str) -> BeautifulSoup:
+    soup = BeautifulSoup(html, "html.parser")
+    for sup in soup.find_all("sup"):
+        suffix = sup.get_text(strip=True)
+        if not re.fullmatch(r"\d+(?:[.-]\d+)*", suffix):
+            continue
+        heading = sup.find_parent(["p", "div", "h3", "h4"])
+        if heading is None:
+            continue
+        first = next(sup.strings, None)
+        before = []
+        for node in heading.strings:
+            if node is first:
+                break
+            before.append(node)
+        if re.fullmatch(r"\s*Статья\s+\d+(?:[.-]\d+)*", "".join(before), re.I):
+            sup.insert_before(".")
+            heading["data-law7-printed-number"] = "true"
+    return soup
+
+
+@lru_cache(maxsize=1)
+def _verified_article_numbers():
+    # Index only the audited digit sequences. An intact heading on reimport
+    # needs the same protection from digit-splitting heuristics as a flat one.
+    path = Path(__file__).with_name("verified_article_numbers.json")
+    by_digits = {}
+    for code, entries in json.loads(path.read_text(encoding="utf-8")).items():
+        for raw, rule in entries.items():
+            key = (code, re.sub(r"[.-]", "", raw))
+            by_digits.setdefault(key, []).append(rule)
+    return by_digits
+
+
+def _verified_flattened_number(code_id: str, article: dict) -> Optional[str]:
+    raw = article["article_number"]
+    candidates = _verified_article_numbers().get((code_id, re.sub(r"[.-]", "", raw)), ())
+    title = " ".join(article["article_title"].split())
+    tail = re.sub(r"^Статья\s+" + re.escape(raw) + r"\.?\s*", "", title)
+    matches = set()
+    for rule in candidates:
+        if "title" in rule:
+            match = tail == rule["title"]
+        else:
+            match = hashlib.md5(article["article_text"].encode()).hexdigest() == rule["body_md5"]
+        if match:
+            matches.add(rule["number"])
+    return matches.pop() if len(matches) == 1 else None
+
+
+def _has_article_repeal_notice(article_text: str) -> bool:
+    """Match a publisher's notice withdrawing the whole article at the start of its body."""
+    return bool(re.match(
+        r"^\s*\(Статья\s+утратила\s+силу\s*[-–—]\s*Федеральный\s+закон\s+"
+        r"от\s+\d{2}\.\d{2}\.\d{4}\s*№\s*\d+-ФЗ\)(?:\s|$)",
+        article_text,
+    ))
 
 
 class BaseCodeImporter:
@@ -1517,7 +1574,7 @@ class BaseCodeImporter:
         logger.info(f"Fetched {len(all_pages)} pages from kremlin.ru")
         return all_pages
 
-    def parse_kremlin_html(self, html: str, code_id: str) -> Dict[str, Any]:
+    def parse_kremlin_html(self, html: str | List[str], code_id: str) -> Dict[str, Any]:
         """
         Parse kremlin.ru HTML to extract articles.
 
@@ -1531,90 +1588,31 @@ class BaseCodeImporter:
         Returns:
             Dictionary with articles list
         """
-        # Handle multiple pages with continuation tracking
-        if isinstance(html, list):
-            # Phase 1: Parse all pages to get raw articles (no validation yet)
-            all_raw_articles = []
-            current_article = None
-            current_paragraphs = []
+        pages = [html] if isinstance(html, str) else html
+        # Phase 1: Parse all pages to get raw articles (no validation yet)
+        all_raw_articles = []
+        current_article = None
+        current_paragraphs = []
 
-            for i, page_html in enumerate(html):
-                raw_articles, current_article, current_paragraphs = self._parse_raw_articles_from_page(
-                    page_html, code_id, current_article, current_paragraphs
-                )
-                all_raw_articles.extend(raw_articles)
+        for page_html in pages:
+            raw_articles, current_article, current_paragraphs = self._parse_raw_articles_from_page(
+                page_html, code_id, current_article, current_paragraphs
+            )
+            all_raw_articles.extend(raw_articles)
 
-            # Flush final article if exists
-            if current_article and current_paragraphs:
-                current_article["article_text"] = "\n\n".join(current_paragraphs)
-                all_raw_articles.append(current_article)
+        # Flush final article if exists
+        if current_article and current_paragraphs:
+            current_article["article_text"] = "\n\n".join(current_paragraphs)
+            all_raw_articles.append(current_article)
 
-            logger.info(f"Parsed {len(all_raw_articles)} raw articles from {len(html)} pages")
+        logger.info(f"Parsed {len(all_raw_articles)} raw articles from {len(pages)} pages")
 
-            # Phase 2: Validate all articles together with full context
-            articles = []
-            for i, raw_article in enumerate(all_raw_articles):
-                raw_number = raw_article["article_number"]
-                # Use corrected previous article for context (not raw) - this allows proper sub-article detection
-                prev_article = articles[i - 1]["article_number"] if i > 0 else None
-                # Use raw next article for context (not yet corrected)
-                next_article = all_raw_articles[i + 1]["article_number"] if i < len(all_raw_articles) - 1 else None
-
-                # Log what we're parsing (verbose mode shows raw number and context)
-                logger.debug(f"[{code_id}] Parsing article: '{raw_number}' (prev={prev_article}, next={next_article})")
-
-                # Validate with full context
-                corrected_number, warnings = validate_and_correct_article_number(
-                    raw_number, code_id, prev_article, next_article, "kremlin"
-                )
-
-                # Log final result (verbose mode shows correction or validation)
-                if corrected_number == raw_number:
-                    logger.debug(f"[{code_id}] Article '{raw_number}' validated - no change needed")
-                else:
-                    logger.debug(f"[{code_id}] Article '{raw_number}' corrected to '{corrected_number}'")
-
-                for warning in warnings:
-                    logger.warning(f"[{code_id}] {warning}")
-
-                # Update title if article_number changed
-                article_title = raw_article["article_title"]
-                if corrected_number != raw_number:
-                    # Replace old article number in title with corrected one
-                    old_num_pattern = re.escape(raw_number)
-                    article_title = re.sub(
-                        f"Статья\\s+{old_num_pattern}",
-                        f"Статья {corrected_number}",
-                        article_title,
-                        flags=re.IGNORECASE
-                    )
-
-                articles.append({
-                    **raw_article,
-                    "article_number": corrected_number,
-                    "article_title": article_title,
-                })
-
-            # Verbose mode: Summary of all article numbers (initial and saved)
-            logger.debug(f"[{code_id}] Article numbers: initial → saved")
-            for raw_article, final_article in zip(all_raw_articles, articles):
-                raw_num = raw_article["article_number"]
-                final_num = final_article["article_number"]
-                if raw_num != final_num:
-                    logger.debug(f"[{code_id}]   '{raw_num}' → '{final_num}'")
-                else:
-                    logger.debug(f"[{code_id}]   '{raw_num}' (no change)")
-
-            logger.info(f"Validated to {len(articles)} articles from kremlin.ru")
-            return {
-                "code_id": code_id,
-                "articles": articles,
-                "source": "kremlin.ru",
-            }
-        else:
-            # Single page - just get the result, ignore state
-            result, _, _ = self._parse_single_kremlin_page(html, code_id)
-            return result
+        articles = self._validate_and_correct_articles(all_raw_articles, code_id, source="kremlin")
+        return {
+            "code_id": code_id,
+            "articles": articles,
+            "source": "kremlin.ru",
+        }
 
     def _parse_raw_articles_from_page(
         self,
@@ -1626,8 +1624,7 @@ class BaseCodeImporter:
         """
         Parse a single kremlin.ru HTML page to extract RAW articles (no validation).
 
-        This is similar to _parse_single_kremlin_page but does NOT validate article numbers.
-        It only extracts raw articles from HTML, leaving validation for a later step.
+        Extract raw article numbers and preserve the open article across page boundaries.
 
         Supports continuation tracking across pages - accepts and returns
         current_article and current_paragraphs state.
@@ -1641,7 +1638,7 @@ class BaseCodeImporter:
         Returns:
             Tuple of (raw_articles_list, current_article, current_paragraphs)
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html)
 
         raw_articles = []
         # Use passed state or initialize fresh
@@ -1680,7 +1677,7 @@ class BaseCodeImporter:
                 if element.string and element.string.strip():
                     text = element.string.strip()
                 else:
-                    text = element.get_text(strip=True)
+                    text = element.get_text().strip()
 
                 # Check if this is an article header
                 article_match = re.match(
@@ -1699,6 +1696,7 @@ class BaseCodeImporter:
 
                     current_article = {
                         "article_number": article_number,  # Raw number
+                        "_printed_number": element.has_attr("data-law7-printed-number"),
                         "article_title": f"Статья {article_number}. {article_title}",
                         "article_text": "",
                     }
@@ -1714,20 +1712,10 @@ class BaseCodeImporter:
                     if paragraph_match:
                         para_num = int(paragraph_match.group(1))
 
-                        # FIRST: Check if this is a subsection title with amendment note
-                        # Amendment pattern takes precedence over sequential validation
-                        # This catches ALL three cases regardless of number:
-                        # - Case 1: "1. ..." after "4." (para_num < expected)
-                        # - Case 2: "4. ..." after "4." (para_num < expected, same as previous)
-                        # - Case 3: "5. ..." when expected=5 (para_num == expected)
-                        if re.search(
-                            r'\(.*(?:дополнение|редакция|редакции|утратил|Наименование|Дополнение).+\)',
-                            text,
-                            re.IGNORECASE
-                        ):
-                            logger.debug(
-                                f"[kremlin] Filtered subsection title with amendment: '{text[:50]}...'"
-                            )
+                        # Numbered legal provisions may end with an amendment note.
+                        # Only an explicit structural label identifies a section heading.
+                        if re.match(r"^(?:Раздел|Подраздел|Глава|§)\s+[0-9IVX]+(?:[.\s]|$)",
+                                    paragraph_match.group(2), re.IGNORECASE):
                             processed.add(element)
                             continue
 
@@ -1795,246 +1783,6 @@ class BaseCodeImporter:
 
         # Return RAW articles (no validation yet) and current state
         return raw_articles, current_article, current_paragraphs
-
-    def _parse_single_kremlin_page(
-        self,
-        html: str,
-        code_id: str,
-        current_article: Optional[Dict] = None,
-        current_paragraphs: Optional[List] = None
-    ) -> Tuple[Dict[str, Any], Optional[Dict], Optional[List]]:
-        """
-        Parse a single kremlin.ru HTML page to extract articles.
-
-        Supports continuation tracking across pages - accepts and returns
-        current_article and current_paragraphs state.
-        Only processes content within <div class="reader_act_body"> elements.
-
-        Args:
-            html: HTML content
-            code_id: Code identifier
-            current_article: Previous page's article (for continuation)
-            current_paragraphs: Previous page's paragraphs (for continuation)
-
-        Returns:
-            Tuple of (result_dict, current_article, current_paragraphs)
-        """
-        soup = BeautifulSoup(html, "html.parser")
-
-        raw_articles = []
-        # Use passed state or initialize fresh
-        if current_article is None:
-            current_article = None
-        if current_paragraphs is None:
-            current_paragraphs = []
-
-        # Track processed elements to avoid processing nested elements multiple times
-        processed = set()
-
-        # CRITICAL: kremlin.ru has content in <div class="reader_act_body">
-        # We must ONLY process elements within these divs to avoid picking up UI noise
-        act_body_divs = soup.find_all("div", class_="reader_act_body")
-
-        if not act_body_divs:
-            logger.warning(f"[{code_id}] No reader_act_body divs found in HTML")
-            # Return empty result with current state preserved
-            return {
-                "code_id": code_id,
-                "articles": [],
-                "source": "kremlin.ru",
-            }, current_article, current_paragraphs
-
-        # Find all text elements within reader_act_body divs
-        # Only process leaf elements (not nested within other processed elements)
-        for act_body in act_body_divs:
-            for element in act_body.find_all(["h4", "p", "div"]):
-                # Skip if this element or any of its parents have been processed
-                should_skip = False
-                for parent in element.parents:
-                    if parent in processed:
-                        should_skip = True
-                        break
-                if should_skip:
-                    continue
-
-                # Get text - use .string for elements with only direct text
-                # This prevents concatenation from nested elements
-                if element.string and element.string.strip():
-                    text = element.string.strip()
-                else:
-                    text = element.get_text(strip=True)
-
-                # Check if this is an article header
-                article_match = re.match(
-                    r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", text, re.IGNORECASE
-                )
-
-                if article_match:
-                    # Save previous article if exists
-                    if current_article and current_paragraphs:
-                        current_article["article_text"] = "\n\n".join(current_paragraphs)
-                        raw_articles.append(current_article)
-
-                    # Start new article (keep raw number for now)
-                    article_number = article_match.group(1)  # Preserve original format
-                    article_title = article_match.group(2).strip()
-
-                    current_article = {
-                        "article_number": article_number,  # Raw number
-                        "article_title": f"Статья {article_number}. {article_title}",
-                        "article_text": "",
-                    }
-                    current_paragraphs = []
-                    # Reset paragraph counter for new article
-                    self._expected_paragraph_num = 1
-                    processed.add(element)
-
-                elif current_article and text:
-                    # Check if this is a numbered paragraph (starts with number and period)
-                    paragraph_match = re.match(r"^(\d+)\.\s*(.+)$", text)
-
-                    if paragraph_match:
-                        para_num = int(paragraph_match.group(1))
-
-                        # FIRST: Check if this is a subsection title with amendment note
-                        # Amendment pattern takes precedence over sequential validation
-                        # This catches ALL three cases regardless of number:
-                        # - Case 1: "1. ..." after "4." (para_num < expected)
-                        # - Case 2: "4. ..." after "4." (para_num < expected, same as previous)
-                        # - Case 3: "5. ..." when expected=5 (para_num == expected)
-                        if re.search(
-                            r'\(.*(?:дополнение|редакция|редакции|утратил|Наименование|Дополнение).+\)',
-                            text,
-                            re.IGNORECASE
-                        ):
-                            logger.debug(
-                                f"[kremlin] Filtered subsection title with amendment: '{text[:50]}...'"
-                            )
-                            processed.add(element)
-                            continue
-
-                        # THEN: Do sequential validation
-                        # Check if this is the expected next number or a valid sub-item
-                        if para_num < self._expected_paragraph_num:
-                            # Number is less than expected - could be duplicate or reordering
-                            # Accept it but don't change expected counter
-                            logger.debug(
-                                f"[kremlin] Paragraph {para_num} < expected {self._expected_paragraph_num}, accepting"
-                            )
-                            current_paragraphs.append(text)
-                        elif para_num == self._expected_paragraph_num:
-                            # Exact match - perfect sequence
-                            current_paragraphs.append(text)
-                            self._expected_paragraph_num = para_num + 1
-                        elif para_num > self._expected_paragraph_num:
-                            # Number is higher than expected - check if it's a valid sub-item
-                            # Sub-items are encoded as: base * 10 + sub_num (e.g., 2.1 = 21, 4.2 = 42)
-                            # The sub-item could be of the expected number OR the previous base number
-                            # Example: after 2 (expected=3), we might see 21 (sub-item of 2)
-
-                            # Check if it's a sub-item of the expected number
-                            expected_base = self._expected_paragraph_num * 10
-                            if para_num >= expected_base and para_num < expected_base + 10:
-                                # Valid sub-item of expected number
-                                logger.debug(
-                                    f"[kremlin] Sub-item detected: {para_num} (expected {self._expected_paragraph_num}, representing {self._expected_paragraph_num}.{para_num % 10})"
-                                )
-                                current_paragraphs.append(text)
-                                # Don't update expected counter - main sequence continues
-                            # Check if it's a sub-item of the previous base number (expected - 1)
-                            elif self._expected_paragraph_num > 1:
-                                prev_base = (self._expected_paragraph_num - 1) * 10
-                                if para_num >= prev_base and para_num < prev_base + 10:
-                                    # Valid sub-item of previous base number
-                                    logger.debug(
-                                        f"[kremlin] Sub-item detected: {para_num} (of prev {self._expected_paragraph_num - 1}, representing {self._expected_paragraph_num - 1}.{para_num % 10})"
-                                    )
-                                    current_paragraphs.append(text)
-                                    # Don't update expected counter - main sequence continues
-                                else:
-                                    # Not a sub-item - section header
-                                    logger.debug(
-                                        f"[kremlin] Filtered section header '{text[:50]}...' "
-                                        f"(got {para_num}, expected {self._expected_paragraph_num})"
-                                    )
-                                    processed.add(element)
-                                    continue
-                            else:
-                                # Not a sub-item - section header
-                                logger.debug(
-                                    f"[kremlin] Filtered section header '{text[:50]}...' "
-                                    f"(got {para_num}, expected {self._expected_paragraph_num})"
-                                )
-                                processed.add(element)
-                                continue
-                    else:
-                        # Use helper function to filter UI noise
-                        is_valid, filter_reason = self._is_valid_article_content(
-                            text, "kremlin", current_article.get("article_number")
-                        )
-                        if is_valid:
-                            current_paragraphs.append(text)
-
-        # Return completed articles and current state (don't flush yet - caller handles that)
-        articles = []
-        for raw_article in raw_articles:
-            # Validate article number
-            raw_number = raw_article["article_number"]
-
-            # Get context for validation
-            prev_article = raw_articles[raw_articles.index(raw_article) - 1]["article_number"] if raw_articles.index(raw_article) > 0 else None
-            next_article = raw_articles[raw_articles.index(raw_article) + 1]["article_number"] if raw_articles.index(raw_article) < len(raw_articles) - 1 else None
-
-            # Log what we're parsing (verbose mode shows raw number and context)
-            logger.debug(f"[{code_id}] Parsing article: '{raw_number}' (prev={prev_article}, next={next_article})")
-
-            # Validate with hybrid approach
-            corrected_number, warnings = validate_and_correct_article_number(
-                raw_number, code_id, prev_article, next_article, "kremlin"
-            )
-
-            # Log final result (verbose mode shows correction or validation)
-            if corrected_number == raw_number:
-                logger.debug(f"[{code_id}] Article '{raw_number}' validated - no change needed")
-            else:
-                logger.debug(f"[{code_id}] Article '{raw_number}' corrected to '{corrected_number}'")
-
-            for warning in warnings:
-                logger.warning(f"[{code_id}] {warning}")
-
-            # Update title if article_number changed
-            article_title = raw_article["article_title"]
-            if corrected_number != raw_number:
-                # Replace old article number in title with corrected one
-                old_num_pattern = re.escape(raw_number)
-                article_title = re.sub(
-                    f"Статья\\s+{old_num_pattern}",
-                    f"Статья {corrected_number}",
-                    article_title,
-                    flags=re.IGNORECASE
-                )
-
-            articles.append({
-                **raw_article,
-                "article_number": corrected_number,
-                "article_title": article_title,
-            })
-
-        # Verbose mode: Summary of all article numbers (initial and saved)
-        logger.debug(f"[{code_id}] Article numbers: initial → saved")
-        for raw_article, final_article in zip(raw_articles, articles):
-            raw_num = raw_article["article_number"]
-            final_num = final_article["article_number"]
-            if raw_num != final_num:
-                logger.debug(f"[{code_id}]   '{raw_num}' → '{final_num}'")
-            else:
-                logger.debug(f"[{code_id}]   '{raw_num}' (no change)")
-
-        return {
-            "code_id": code_id,
-            "articles": articles,
-            "source": "kremlin.ru",
-        }, current_article, current_paragraphs
 
     def import_code(self, code_id: str, source: str = "auto") -> Dict[str, Any]:
         """
@@ -2363,7 +2111,7 @@ class BaseCodeImporter:
         Returns:
             Dictionary with articles list
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html)
 
         raw_articles = []
 
@@ -2386,7 +2134,7 @@ class BaseCodeImporter:
             if element.string and element.string.strip():
                 text = element.string.strip()
             else:
-                text = element.get_text(strip=True)
+                text = element.get_text().strip()
 
             article_match = re.match(
                 r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", text, re.IGNORECASE
@@ -2416,6 +2164,7 @@ class BaseCodeImporter:
                 raw_articles.append(
                     {
                         "article_number": article_number,
+                        "_printed_number": element.has_attr("data-law7-printed-number"),
                         "article_title": article_title,
                         "article_text": "\n\n".join(content_paragraphs),
                     }
@@ -2424,64 +2173,7 @@ class BaseCodeImporter:
 
         logger.info(f"Found {len(raw_articles)} raw articles from pravo.gov.ru")
 
-        # NOW validate and correct article numbers with context
-        articles = []
-        for i, raw_article in enumerate(raw_articles):
-            raw_number = raw_article["article_number"]
-
-            # Get context for validation
-            # Use corrected previous article for context (not raw) - this allows proper sub-article detection
-            prev_article = articles[i - 1]["article_number"] if i > 0 else None
-            # Use raw next article for context (not yet corrected)
-            next_article = raw_articles[i + 1]["article_number"] if i < len(raw_articles) - 1 else None
-
-            # Log what we're parsing (verbose mode shows raw number and context)
-            logger.debug(f"[{code_id}] Parsing article: '{raw_number}' (prev={prev_article}, next={next_article})")
-
-            # Validate with hybrid approach
-            corrected_number, warnings = validate_and_correct_article_number(
-                raw_number, code_id, prev_article, next_article, "pravo"
-            )
-
-            # Log final result (verbose mode shows correction or validation)
-            if corrected_number == raw_number:
-                logger.debug(f"[{code_id}] Article '{raw_number}' validated - no change needed")
-            else:
-                logger.debug(f"[{code_id}] Article '{raw_number}' corrected to '{corrected_number}'")
-
-            for warning in warnings:
-                logger.warning(f"[{code_id}] {warning}")
-
-            # Update title if article_number changed
-            article_title = raw_article["article_title"]
-            if corrected_number != raw_number:
-                # Replace old article number in title with corrected one
-                old_num_pattern = re.escape(raw_number)
-                article_title = re.sub(
-                    f"Статья\\s+{old_num_pattern}",
-                    f"Статья {corrected_number}",
-                    article_title,
-                    flags=re.IGNORECASE
-                )
-
-            articles.append({
-                **raw_article,
-                "article_number": corrected_number,
-                "article_title": article_title,
-            })
-
-        logger.info(f"Validated to {len(articles)} articles from pravo.gov.ru")
-
-        # Verbose mode: Summary of all article numbers (initial and saved)
-        logger.debug(f"[{code_id}] Article numbers: initial → saved")
-        for raw_article, final_article in zip(raw_articles, articles):
-            raw_num = raw_article["article_number"]
-            final_num = final_article["article_number"]
-            if raw_num != final_num:
-                logger.debug(f"[{code_id}]   '{raw_num}' → '{final_num}'")
-            else:
-                logger.debug(f"[{code_id}]   '{raw_num}' (no change)")
-
+        articles = self._validate_and_correct_articles(raw_articles, code_id, source="pravo")
         return {
             "code_id": code_id,
             "articles": articles,
@@ -2610,7 +2302,7 @@ class BaseCodeImporter:
         Returns:
             List of raw article dictionaries (with unvalidated article_number)
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html)
 
         raw_articles = []
         current_article = None
@@ -2645,7 +2337,7 @@ class BaseCodeImporter:
                 if element.string and element.string.strip():
                     text = element.string.strip()
                 else:
-                    text = element.get_text(strip=True)
+                    text = element.get_text().strip()
 
                 article_match = re.match(
                     r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", text, re.IGNORECASE
@@ -2670,6 +2362,7 @@ class BaseCodeImporter:
 
                     current_article = {
                         "article_number": article_number,  # Raw number
+                        "_printed_number": element.has_attr("data-law7-printed-number"),
                         "article_title": article_title,
                         "article_text": "",
                     }
@@ -2732,9 +2425,13 @@ class BaseCodeImporter:
             # Log what we're parsing (verbose mode shows raw number and context)
             logger.debug(f"[{code_id}] Parsing article: '{raw_number}' (prev={prev_article}, next={next_article}, source='{source}')")
 
-            # Validate with hybrid approach
+            printed = raw_article.pop("_printed_number", False)
+            verified = None
+            if not printed and source in ("kremlin", "government"):
+                verified = _verified_flattened_number(code_id, raw_article)
             corrected_number, warnings = validate_and_correct_article_number(
-                raw_number, code_id, prev_article, next_article, source
+                verified or raw_number, code_id, prev_article, next_article, source,
+                printed_number=printed or verified is not None,
             )
 
             # Log final result (verbose mode shows correction or validation)
@@ -2818,79 +2515,49 @@ class BaseCodeImporter:
         soup = BeautifulSoup(html, "html.parser")
 
         articles = []
-        current_article = None
-        current_paragraphs = []
-        seen_articles = set()  # Track seen articles to avoid duplicates
+        seen_articles = set()
 
-        # Constitution uses "Статья X" format (articles 1-137 only)
-        # Only process h3 elements which contain article headings
-        # This avoids matching article references within article text
-        for element in soup.find_all("h3"):
-            text = element.get_text(strip=True)
+        for heading in soup.find_all("h3"):
+            # A printed heading such as “Статья 67<sup>1</sup>*” identifies 67.1.
+            # Only normalize the suffix inside the heading, not notes in the body.
+            for suffix in heading.find_all("sup", string=re.compile(r"^\d+$")):
+                suffix.insert_before(".")
+            match = re.fullmatch(r"Статья\s+(\d+)(?:\.(\d+))?\s*\*?", heading.get_text().strip())
+            if not match or not 1 <= int(match[1]) <= 137:
+                continue
+            number = ".".join(part for part in match.groups() if part is not None)
+            if number in seen_articles:
+                continue
 
-            # Match "Статья X" or "Статья X*" format
-            article_match = re.match(r"^Статья\s+(\d+)(\*?)$", text)
-
-            if article_match:
-                article_number = article_match.group(1)
-                has_footnote = article_match.group(2)
-
-                # Only accept valid Constitution article numbers (1-137)
-                try:
-                    article_num = int(article_number)
-                    if article_num < 1 or article_num > 137:
-                        logger.debug(f"Skipping article {article_number} (out of range 1-137)")
-                        continue
-                except ValueError:
+            paragraphs = []
+            for sibling in heading.find_next_siblings():
+                if sibling.name in ("h1", "h2", "h3", "footer", "nav", "aside"):
+                    break
+                if sibling.name not in ("p", "div"):
                     continue
-
-                # Skip if we've already processed this article number
-                if article_number in seen_articles:
-                    logger.debug(f"Skipping duplicate article {article_number}")
+                # Numbered editorial notes appear alongside the article paragraphs
+                # in the 2020 publication, marked up as <sup>N</sup> <sub>note</sub>.
+                marker = sibling.find("sup", recursive=False)
+                if (
+                    marker is not None
+                    and marker.get_text(strip=True).isdigit()
+                    and not any(str(node).strip() for node in marker.previous_siblings)
+                    and marker.find_next_sibling("sub") is not None
+                ):
                     continue
+                # Keep whitespace on either side of inline elements. strip=True
+                # on get_text strips each individual text node and joins words.
+                text = sibling.get_text().strip()
+                if text:
+                    paragraphs.append(text)
 
-                # Debug: log what we're accepting
-                logger.debug(
-                    f"Accepting article {article_number}{'*' if has_footnote else ''}: {text[:80]}"
-                )
-
-                # Mark this article as seen
-                seen_articles.add(article_number)
-
-                # Save previous article
-                if current_article and current_paragraphs:
-                    current_article["article_text"] = "\n\n".join(current_paragraphs)
-                    articles.append(current_article)
-
-                # Start new article - remove "*" from title for consistency
-                article_title = f"Статья {article_number}" if has_footnote else text
-
-                current_article = {
-                    "article_number": article_number,
-                    "article_title": article_title,
-                    "article_text": "",
-                }
-                current_paragraphs = []
-
-                # Get content following this heading (until next h3)
-                current_element = element.find_next_sibling()
-                while current_element:
-                    # Stop at next h3 (next article)
-                    if current_element.name == "h3":
-                        break
-
-                    # Only collect text from p and div elements
-                    if current_element.name in ["p", "div"]:
-                        para_text = current_element.get_text(strip=True)
-                        if para_text and len(para_text) > 5:
-                            current_paragraphs.append(para_text)
-
-                    current_element = current_element.find_next_sibling()
-
-        # Don't forget the last article
-        if current_article and current_paragraphs:
-            current_article["article_text"] = "\n\n".join(current_paragraphs)
-            articles.append(current_article)
+            if paragraphs:
+                seen_articles.add(number)
+                articles.append({
+                    "article_number": number,
+                    "article_title": f"Статья {number}",
+                    "article_text": "\n\n".join(paragraphs),
+                })
 
         logger.info(f"Found {len(articles)} articles in Constitution")
         return {
@@ -2994,7 +2661,7 @@ class BaseCodeImporter:
                         "amendment_eo_number": metadata.get("eo_number"),
                         "amendment_date": original_date,
                         "is_current": True,
-                        "is_repealed": False,
+                        "is_repealed": _has_article_repeal_notice(article["article_text"]),
                         "text_hash": "",
                         "source": metadata.get("source", "unknown"),
                     }

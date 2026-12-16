@@ -78,6 +78,8 @@ See [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) to restore the public datab
 npx @modelcontextprotocol/inspector node dist/index.js
 ```
 
+If you change article import or article lookup, also replay the [article and edition audit](scripts/tools/article-audit.md) against a local PostgreSQL restore.
+
 ## Testing & Database Migration Rules
 
 - **Tests with every fix:** A bug fix comes with a test that fails without the fix, plus at least one neighbouring-input check (adjacent format, boundary value, or negative case) so the fix does not break the case next to the one reported.

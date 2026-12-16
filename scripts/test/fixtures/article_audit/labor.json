@@ -1,0 +1,2246 @@
+{
+  "code_id": "TK_RF",
+  "sources": {
+    "sfr_2025_09_01": {
+      "url": "https://sfr.gov.ru/files/branches/kirov/2025/3/6_Trudovoy_kodeks_Rossiyskoy_Federatsii_ot_30-12-2001_N_197-FZ.pdf",
+      "edition": "ТК РФ, ред. от 31.07.2025, с изменениями и дополнениями, вступившими в силу с 01.09.2025 (копия на сайте СФР).",
+      "sha256": "58c6097113792b4edb298cffda43fa4481bcc3ca31879d5a835015b2fcbbb7d0",
+      "historical_probe_date": "2025-09-01"
+    }
+  },
+  "cases": [
+    {
+      "article": "7",
+      "question": "Сохранила ли силу статья 7 в проверенной редакции ТК?",
+      "answer": "Нет, она утратила силу по закону от 30.06.2006 № 90-ФЗ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 9",
+      "evidence": "30.06.2006 N 90-ФЗ",
+      "status": "repealed",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 5"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 7"
+        }
+      ]
+    },
+    {
+      "article": "22.1",
+      "question": "Распространяются ли правила электронного документооборота по статьям 22.1–22.3 на трудовые книжки?",
+      "answer": "Нет, они прямо исключены из этих правил.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 22",
+      "evidence": "не применяются в отношении трудовых книжек",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 12–13"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002021048000&nd=1",
+          "locator": "Федеральный закон от 22.11.2021 № 377-ФЗ, положение о статье 22.1"
+        }
+      ]
+    },
+    {
+      "article": "22.2",
+      "question": "Каким актом работодатель вводит электронный документооборот?",
+      "answer": "Локальным нормативным актом работодателя.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 23",
+      "evidence": "Электронный документооборот вводится работодателем на основании локального нормативного акта",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 13–14"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002021048000&nd=1",
+          "locator": "Федеральный закон от 22.11.2021 № 377-ФЗ, положение о статье 22.2"
+        }
+      ]
+    },
+    {
+      "article": "36",
+      "question": "Сколько времени есть у стороны для вступления в коллективные переговоры после получения письменного предложения?",
+      "answer": "Семь календарных дней с даты получения предложения.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 34",
+      "evidence": "в течение семи календарных дней со дня получения указанного предложения",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 19"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 36"
+        }
+      ]
+    },
+    {
+      "article": "40",
+      "question": "Кто заключает коллективный договор в организации?",
+      "answer": "Работники и работодатель через своих представителей.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 36–37",
+      "evidence": "заключаемый работниками и работодателем в лице их представителей",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 21"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 40"
+        }
+      ]
+    },
+    {
+      "article": "43",
+      "question": "На какой максимальный срок можно заключить коллективный договор?",
+      "answer": "На три года.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 38",
+      "evidence": "на срок не более трех лет",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 22"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 43"
+        }
+      ]
+    },
+    {
+      "article": "50",
+      "question": "В течение какого срока подписанный коллективный договор направляется на уведомительную регистрацию?",
+      "answer": "В течение семи дней со дня подписания.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 44",
+      "evidence": "в течение семи дней со дня подписания",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 25"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 50"
+        }
+      ]
+    },
+    {
+      "article": "58",
+      "question": "Каков общий максимальный срок срочного трудового договора, если закон не устанавливает иной срок?",
+      "answer": "Пять лет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 49",
+      "evidence": "на определенный срок не более пяти лет",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 28"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 58"
+        }
+      ]
+    },
+    {
+      "article": "61",
+      "question": "Когда работник обязан приступить к работе, если день начала работы в договоре не определён?",
+      "answer": "В следующий рабочий день после вступления договора в силу.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 53",
+      "evidence": "на следующий рабочий день после вступления договора в силу",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 30"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 61"
+        }
+      ]
+    },
+    {
+      "article": "62",
+      "question": "Какой срок даётся работодателю на выдачу копий документов, связанных с работой, по письменному заявлению?",
+      "answer": "Не позднее трёх рабочих дней со дня подачи заявления.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 54",
+      "evidence": "не позднее трех рабочих дней со дня подачи этого заявления",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 30"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002019051010&nd=12",
+          "locator": "Федеральный закон от 16.12.2019 № 439-ФЗ, положение о статье 62"
+        }
+      ]
+    },
+    {
+      "article": "63",
+      "question": "С какого возраста по общему правилу можно заключить трудовой договор?",
+      "answer": "С шестнадцати лет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 54",
+      "evidence": "достигшими возраста шестнадцати лет",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 31"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 63"
+        }
+      ]
+    },
+    {
+      "article": "64",
+      "question": "В какой срок после письменного требования соискателя работодатель сообщает ему причину отказа в приёме на работу?",
+      "answer": "Не позднее семи рабочих дней со дня предъявления требования.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 55",
+      "evidence": "семи рабочих дней со дня предъявления такого требования",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 31"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002015027000&nd=47",
+          "locator": "Федеральный закон от 29.06.2015 № 200-ФЗ, положение о статье 64"
+        }
+      ]
+    },
+    {
+      "article": "67",
+      "question": "В какой срок работодатель должен оформить письменный трудовой договор, если человек начал работу по его поручению без оформления трудового или гражданско-правового договора?",
+      "answer": "Не позднее трёх рабочих дней со дня фактического допуска.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 60",
+      "evidence": "не позднее трех рабочих дней со дня фактического допущения работника к работе",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 33–34"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 67"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 67"
+        }
+      ]
+    },
+    {
+      "article": "69",
+      "question": "Для какой возрастной группы предварительный медицинский осмотр обязателен при заключении трудового договора?",
+      "answer": "Для лиц младше восемнадцати лет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 61",
+      "evidence": "лица, не достигшие возраста восемнадцати лет",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 34"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 69"
+        }
+      ]
+    },
+    {
+      "article": "70",
+      "question": "Каков общий предельный срок испытания при приёме на работу, если для должности или договора нет специального правила?",
+      "answer": "Три месяца.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 62",
+      "evidence": "Срок испытания не может превышать трех месяцев",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 34–35"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 70"
+        }
+      ]
+    },
+    {
+      "article": "71",
+      "question": "За какой срок работодателю нужно письменно предупредить работника об увольнении за неудовлетворительный результат испытания?",
+      "answer": "Не позднее чем за три дня.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 62",
+      "evidence": "не позднее чем за три дня с указанием причин",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 35"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 71"
+        }
+      ]
+    },
+    {
+      "article": "72",
+      "question": "В какой форме заключается соглашение об изменении определённых сторонами условий трудового договора?",
+      "answer": "В письменной форме.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 63",
+      "evidence": "условий трудового договора заключается в письменной форме",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 35"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 72"
+        }
+      ]
+    },
+    {
+      "article": "74",
+      "question": "За какой срок работодатель по общему правилу письменно уведомляет об изменении условий договора из-за организационных или технологических изменений?",
+      "answer": "Не позднее чем за два месяца.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 65",
+      "evidence": "уведомить работника в письменной форме не позднее чем за два месяца",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 36–37"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 74"
+        }
+      ]
+    },
+    {
+      "article": "78",
+      "question": "Когда стороны могут прекратить трудовой договор по взаимному соглашению?",
+      "answer": "В любое время.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 69",
+      "evidence": "в любое время расторгнут по соглашению сторон",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 38"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 78"
+        }
+      ]
+    },
+    {
+      "article": "79",
+      "question": "Когда работника письменно предупреждают об увольнении из-за истечения срока договора, если он не замещал отсутствующего работника?",
+      "answer": "Не менее чем за три календарных дня до увольнения.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 69",
+      "evidence": "не менее чем за три календарных дня до увольнения",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 38–39"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 79"
+        }
+      ]
+    },
+    {
+      "article": "80",
+      "question": "За какой срок работник в общем случае письменно предупреждает об увольнении по собственному желанию?",
+      "answer": "Не позднее чем за две недели.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 69",
+      "evidence": "в письменной форме не позднее чем за две недели",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 39"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 80"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 80"
+        }
+      ]
+    },
+    {
+      "article": "85",
+      "question": "Действует ли статья 85 в проверенной редакции ТК?",
+      "answer": "Нет, она утратила силу по закону от 07.05.2013 № 99-ФЗ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 78",
+      "evidence": "07.05.2013 N 99-ФЗ",
+      "status": "repealed",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 43"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013019000&nd=34",
+          "locator": "Федеральный закон от 07.05.2013 № 99-ФЗ, положение о статье 85"
+        }
+      ]
+    },
+    {
+      "article": "91",
+      "question": "Какова нормальная предельная продолжительность рабочей недели?",
+      "answer": "40 часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 81",
+      "evidence": "не может превышать 40 часов в неделю",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 45"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 91"
+        }
+      ]
+    },
+    {
+      "article": "92",
+      "question": "Какую максимальную продолжительность рабочей недели устанавливает часть первая статьи 92 для работника младше 16 лет, например в период летних каникул?",
+      "answer": "24 часа.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 81",
+      "evidence": "в возрасте до шестнадцати лет - не более 24 часов в неделю",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 45–46"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 92"
+        }
+      ]
+    },
+    {
+      "article": "93",
+      "question": "Сокращается ли ежегодный основной отпуск только из-за работы на условиях неполного рабочего времени?",
+      "answer": "Нет, продолжительность такого отпуска сохраняется.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 82",
+      "evidence": "ограничений продолжительности ежегодного основного оплачиваемого отпуска",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 46"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 93"
+        }
+      ]
+    },
+    {
+      "article": "95",
+      "question": "На сколько сокращается смена непосредственно перед нерабочим праздничным днём по общему правилу?",
+      "answer": "На один час.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 84",
+      "evidence": "уменьшается на один час",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 46–47"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 95"
+        }
+      ]
+    },
+    {
+      "article": "96",
+      "question": "Какие часы ТК относит к ночному времени?",
+      "answer": "С 22 до 6 часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 84",
+      "evidence": "с 22 часов до 6 часов",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 47"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 96"
+        }
+      ]
+    },
+    {
+      "article": "98",
+      "question": "Сохранила ли силу статья 98 в проверенной редакции ТК?",
+      "answer": "Нет, она утратила силу по закону от 30.06.2006 № 90-ФЗ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 85",
+      "evidence": "30.06.2006 N 90-ФЗ",
+      "status": "repealed",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 47"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 98"
+        }
+      ]
+    },
+    {
+      "article": "99",
+      "question": "Каков годовой предел сверхурочной работы для одного работника по проверенной редакции ТК, если предусмотренные Кодексом исключения к нему не применяются?",
+      "answer": "Не более 120 часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 86",
+      "evidence": "120 часов в год, за исключением случаев, предусмотренных настоящим Кодексом",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 47–48"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 99"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002022029030&nd=9",
+          "locator": "Федеральный закон от 14.07.2022 № 273-ФЗ, положение о статье 99"
+        }
+      ]
+    },
+    {
+      "article": "102",
+      "question": "Кто определяет начало, окончание или общую продолжительность смены при гибком режиме?",
+      "answer": "Работник и работодатель по соглашению сторон.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 87",
+      "evidence": "определяется по соглашению сторон",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 49"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 102"
+        }
+      ]
+    },
+    {
+      "article": "103",
+      "question": "Когда по общему правилу графики сменности доводят до сведения работников?",
+      "answer": "Не позднее чем за месяц до введения.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 88",
+      "evidence": "не позднее чем за один месяц до введения их в действие",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 49"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 103"
+        }
+      ]
+    },
+    {
+      "article": "104",
+      "question": "Какой общий предел учётного периода установлен при суммированном учёте рабочего времени?",
+      "answer": "Один год.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 88",
+      "evidence": "Учетный период не может превышать один год",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 49"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013052010&nd=42",
+          "locator": "Федеральный закон от 28.12.2013 № 421-ФЗ, положение о статье 104"
+        }
+      ]
+    },
+    {
+      "article": "106",
+      "question": "По чьему усмотрению работник может использовать время отдыха?",
+      "answer": "По своему усмотрению.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 89",
+      "evidence": "может использовать по своему усмотрению",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 50"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 106"
+        }
+      ]
+    },
+    {
+      "article": "108",
+      "question": "Каковы границы продолжительности предоставляемого перерыва для отдыха и питания?",
+      "answer": "От 30 минут до двух часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 89",
+      "evidence": "не более двух часов и не менее 30 минут",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 50"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 108"
+        }
+      ]
+    },
+    {
+      "article": "110",
+      "question": "Какова минимальная продолжительность еженедельного непрерывного отдыха по общему правилу?",
+      "answer": "42 часа.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 90",
+      "evidence": "не может быть менее 42 часов",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 50"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 110"
+        }
+      ]
+    },
+    {
+      "article": "111",
+      "question": "Какой день ТК устанавливает общим выходным?",
+      "answer": "Воскресенье.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 90",
+      "evidence": "Общим выходным днем является воскресенье",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 50–51"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 111"
+        }
+      ]
+    },
+    {
+      "article": "114",
+      "question": "Что сохраняется за работником во время ежегодного оплачиваемого отпуска?",
+      "answer": "Место работы (должность) и средний заработок.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 93",
+      "evidence": "с сохранением места работы (должности) и среднего заработка",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 52"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 114"
+        }
+      ]
+    },
+    {
+      "article": "115",
+      "question": "Какова обычная продолжительность ежегодного основного оплачиваемого отпуска?",
+      "answer": "28 календарных дней.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 93",
+      "evidence": "продолжительностью 28 календарных дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 52"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 115"
+        }
+      ]
+    },
+    {
+      "article": "117",
+      "question": "Какой минимальный ежегодный дополнительный оплачиваемый отпуск положен работнику, если специальная оценка установила на его рабочем месте вредные условия труда второй степени?",
+      "answer": "Семь календарных дней.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 94",
+      "evidence": "составляет 7 календарных дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 52–53"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013052010&nd=42",
+          "locator": "Федеральный закон от 28.12.2013 № 421-ФЗ, положение о статье 117"
+        }
+      ]
+    },
+    {
+      "article": "119",
+      "question": "Каков минимальный дополнительный оплачиваемый отпуск при ненормированном рабочем дне?",
+      "answer": "Три календарных дня.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 94",
+      "evidence": "не может быть менее трех календарных дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 53"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 119"
+        }
+      ]
+    },
+    {
+      "article": "120",
+      "question": "Учитываются ли нерабочие праздничные дни, приходящиеся на ежегодный оплачиваемый отпуск, в числе его календарных дней?",
+      "answer": "Нет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 95",
+      "evidence": "в число календарных дней отпуска не включаются",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 53"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 120"
+        }
+      ]
+    },
+    {
+      "article": "122",
+      "question": "Когда по общему правилу возникает право использовать отпуск за первый год у работодателя?",
+      "answer": "После шести месяцев непрерывной работы у него.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 96",
+      "evidence": "по истечении шести месяцев его непрерывной работы у данного работодателя",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 54"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 122"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 122"
+        }
+      ]
+    },
+    {
+      "article": "123",
+      "question": "Не позднее какого срока работника извещают под роспись о начале ежегодного отпуска?",
+      "answer": "За две недели до его начала.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 96",
+      "evidence": "не позднее чем за две недели до его начала",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 54"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 123"
+        }
+      ]
+    },
+    {
+      "article": "124",
+      "question": "Вправе ли работодатель два года подряд не предоставлять ежегодный оплачиваемый отпуск совершеннолетнему работнику с допустимыми условиями труда?",
+      "answer": "Нет. Статья 124 прямо запрещает не предоставлять ежегодный оплачиваемый отпуск два года подряд.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 97",
+      "evidence": "Запрещается непредоставление ежегодного оплачиваемого отпуска в течение двух лет подряд",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 54"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 124"
+        }
+      ]
+    },
+    {
+      "article": "125",
+      "question": "Какой минимальной продолжительности должна достигать хотя бы одна часть разделённого по соглашению отпуска?",
+      "answer": "14 календарных дней.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 97",
+      "evidence": "хотя бы одна из частей этого отпуска должна быть не менее 14 календарных дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 55"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 125"
+        }
+      ]
+    },
+    {
+      "article": "126",
+      "question": "Какую часть ежегодного отпуска по общему правилу можно заменить денежной компенсацией по письменному заявлению?",
+      "answer": "Часть сверх 28 календарных дней.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 98",
+      "evidence": "превышающая 28 календарных дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 55"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 126"
+        }
+      ]
+    },
+    {
+      "article": "127",
+      "question": "За какие неиспользованные отпуска выплачивается денежная компенсация при увольнении?",
+      "answer": "За все неиспользованные отпуска.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 98",
+      "evidence": "денежная компенсация за все неиспользованные отпуска",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 55"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 127"
+        }
+      ]
+    },
+    {
+      "article": "128",
+      "question": "Отпуск без сохранения зарплаты какой длительности обязан предоставить работодатель по письменному заявлению работника при регистрации брака?",
+      "answer": "До пяти календарных дней.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 99",
+      "evidence": "регистрации брака, смерти близких родственников - до пяти календарных дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 55–56"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 128"
+        }
+      ]
+    },
+    {
+      "article": "136",
+      "question": "Какова минимальная частота выплаты зарплаты по общему правилу?",
+      "answer": "Не реже чем каждые полмесяца.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 107",
+      "evidence": "не реже чем каждые полмесяца",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 59"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 136"
+        }
+      ]
+    },
+    {
+      "article": "138",
+      "question": "Каков общий предел удержаний при каждой выплате зарплаты, когда федеральный закон не устанавливает исключения?",
+      "answer": "20 процентов причитающейся зарплаты.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 108",
+      "evidence": "не может превышать 20 процентов",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 60"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 138"
+        }
+      ]
+    },
+    {
+      "article": "140",
+      "question": "Когда работодатель обязан выплатить причитающиеся суммы, если работник в день увольнения работал и спора о размере этих сумм нет?",
+      "answer": "В день увольнения.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 109",
+      "evidence": "производится в день увольнения работника",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 60–61"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 140"
+        }
+      ]
+    },
+    {
+      "article": "142",
+      "question": "Какая длительность задержки зарплаты даёт право письменно уведомившему работодателя работнику приостановить работу, если запрет на приостановку на него не распространяется?",
+      "answer": "Более 15 дней.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 110",
+      "evidence": "на срок более 15 дней",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 61"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 142"
+        }
+      ]
+    },
+    {
+      "article": "148",
+      "question": "Какие источники по статье 148 устанавливают нижнюю границу оплаты труда в местностях с особыми климатическими условиями?",
+      "answer": "Трудовое законодательство и иные нормативные правовые акты, содержащие нормы трудового права.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 114",
+      "evidence": "не ниже установленных трудовым законодательством и иными нормативными правовыми актами, содержащими нормы трудового права",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 63–64"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 148"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 148"
+        }
+      ]
+    },
+    {
+      "article": "149",
+      "question": "Могут ли выплаты за работу в условиях, отклоняющихся от нормальных, предусматриваться коллективным и трудовым договорами?",
+      "answer": "Да. Статья 149 прямо называет оба договора.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 115",
+      "evidence": "коллективным договором, соглашениями, локальными нормативными актами, трудовым договором",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 64"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 149"
+        }
+      ]
+    },
+    {
+      "article": "150",
+      "question": "Как оплачивается труд повременщика при выполнении работ разной квалификации?",
+      "answer": "По работе более высокой квалификации.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 115",
+      "evidence": "по работе более высокой квалификации",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 64"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 150"
+        }
+      ]
+    },
+    {
+      "article": "151",
+      "question": "Что полагается работнику за совмещение профессий без освобождения от основной работы?",
+      "answer": "Доплата.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 115",
+      "evidence": "работнику производится доплата",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 64"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 151"
+        }
+      ]
+    },
+    {
+      "article": "152",
+      "question": "Как оплачиваются первые два часа сверхурочной работы в обычный рабочий день, если работник не просил дополнительное время отдыха вместо повышенной оплаты?",
+      "answer": "Не менее чем в полуторном размере исходя из зарплаты по системе оплаты труда работодателя с учётом компенсационных и стимулирующих выплат.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 116",
+      "evidence": "включая компенсационные и стимулирующие выплаты, за первые два часа работы не менее чем в полуторном размере",
+      "corroboration": [
+        {
+          "url": "http://publication.pravo.gov.ru/file/pdf?eoNumber=0001202404220041",
+          "locator": "PDF p. 1"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002024018000&nd=11",
+          "locator": "Федеральный закон от 22.04.2024 № 91-ФЗ, положение о статье 152"
+        }
+      ]
+    },
+    {
+      "article": "153",
+      "question": "Как по общему правилу оплачивается работа сдельщика в нерабочий праздничный день?",
+      "answer": "Не менее чем по двойным сдельным расценкам.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 116",
+      "evidence": "сдельщикам - не менее чем по двойным сдельным расценкам",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 64–65"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 153"
+        }
+      ]
+    },
+    {
+      "article": "154",
+      "question": "Как оплачивается каждый час ночной работы по сравнению с нормальными условиями?",
+      "answer": "В повышенном размере.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 117",
+      "evidence": "Каждый час работы в ночное время оплачивается в повышенном размере",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 65"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 154"
+        }
+      ]
+    },
+    {
+      "article": "155",
+      "question": "Какова минимальная оплата при невыполнении норм труда по вине работодателя?",
+      "answer": "Средняя зарплата пропорционально фактически отработанному времени.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 118",
+      "evidence": "не ниже средней заработной платы работника, рассчитанной пропорционально фактически отработанному времени",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 65"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 155"
+        }
+      ]
+    },
+    {
+      "article": "156",
+      "question": "Как оплачивается брак, возникший не по вине работника?",
+      "answer": "Наравне с годными изделиями.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 118",
+      "evidence": "Брак не по вине работника оплачивается наравне с годными изделиями",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 65"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 156"
+        }
+      ]
+    },
+    {
+      "article": "157",
+      "question": "В каком минимальном размере по общему правилу оплачивается простой по вине работодателя?",
+      "answer": "Две трети средней зарплаты работника.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 118",
+      "evidence": "не менее двух третей средней заработной платы работника",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 65–66"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 157"
+        }
+      ]
+    },
+    {
+      "article": "158",
+      "question": "Какими договорами можно сохранить прежнюю зарплату на время освоения нового производства?",
+      "answer": "Коллективным или трудовым договором.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 119",
+      "evidence": "Коллективным договором или трудовым договором может быть предусмотрено сохранение",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 66"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 158"
+        }
+      ]
+    },
+    {
+      "article": "158.1",
+      "question": "Какая профилактическая задача относится к противодействию просроченной задолженности по зарплате?",
+      "answer": "Предотвращение образования просроченной задолженности по заработной плате.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 119",
+      "evidence": "принятие профилактических мер, направленных на недопущение формирования просроченной задолженности",
+      "corroboration": [
+        {
+          "url": "http://publication.pravo.gov.ru/file/pdf?eoNumber=0001202408080067",
+          "locator": "PDF p. 2–3"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002024033010&nd=53",
+          "locator": "Федеральный закон от 08.08.2024 № 268-ФЗ, положение о статье 158.1"
+        }
+      ]
+    },
+    {
+      "article": "159",
+      "question": "Какую поддержку гарантируют работникам при организации нормирования труда?",
+      "answer": "Государственное содействие системной организации нормирования труда.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 120",
+      "evidence": "государственное содействие системной организации нормирования труда",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 66"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 159"
+        }
+      ]
+    },
+    {
+      "article": "160",
+      "question": "К какому уровню привязывается установление норм труда?",
+      "answer": "К достигнутому уровню техники, технологии и организации производства и труда.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 120",
+      "evidence": "с достигнутым уровнем техники, технологии, организации производства и труда",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 66"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 160"
+        }
+      ]
+    },
+    {
+      "article": "161",
+      "question": "Для каких работ могут устанавливаться типовые нормы труда?",
+      "answer": "Для однородных работ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 120",
+      "evidence": "Для однородных работ могут разрабатываться и устанавливаться типовые",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 66"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 161"
+        }
+      ]
+    },
+    {
+      "article": "162",
+      "question": "Как заранее работников извещают о введении новых норм труда?",
+      "answer": "Не позднее чем за два месяца.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 120–121",
+      "evidence": "О введении новых норм труда работники должны быть извещены не позднее чем за два месяца",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 66"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 162"
+        }
+      ]
+    },
+    {
+      "article": "163",
+      "question": "В каком состоянии должны быть помещения и оборудование, предоставляемые работнику для выполнения норм выработки?",
+      "answer": "В исправном состоянии.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 121",
+      "evidence": "исправное состояние помещений, сооружений, машин",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 66–67"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 163"
+        }
+      ]
+    },
+    {
+      "article": "164",
+      "question": "Как статья 164 называет денежные выплаты для возмещения затрат, связанных с исполнением трудовых или иных обязанностей, предусмотренных ТК и другими федеральными законами?",
+      "answer": "Компенсациями.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 121",
+      "evidence": "Компенсации - денежные выплаты",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 67"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 164"
+        }
+      ]
+    },
+    {
+      "article": "165",
+      "question": "Предусмотрены ли трудовые гарантии и компенсации при переезде на работу в другую местность?",
+      "answer": "Да.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 121",
+      "evidence": "при переезде на работу в другую местность",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 67"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 165"
+        }
+      ]
+    },
+    {
+      "article": "166",
+      "question": "Где выполняется служебное поручение при служебной командировке?",
+      "answer": "Вне места постоянной работы.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 122",
+      "evidence": "для выполнения служебного поручения вне места постоянной работы",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 67"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 166"
+        }
+      ]
+    },
+    {
+      "article": "167",
+      "question": "Какие трудовые гарантии, помимо возмещения расходов, сохраняются за командированным работником?",
+      "answer": "Место работы (должность) и средний заработок.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 122",
+      "evidence": "сохранение места работы (должности) и среднего заработка",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 67–68"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 167"
+        }
+      ]
+    },
+    {
+      "article": "168",
+      "question": "Обязан ли работодатель возмещать расходы на наём жилья в командировке?",
+      "answer": "Да.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 123",
+      "evidence": "расходы по найму жилого помещения",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 68"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 168"
+        }
+      ]
+    },
+    {
+      "article": "169",
+      "question": "Работник по предварительной договорённости с работодателем переезжает на работу в другую местность. Чей переезд и какие расходы на перевозку возмещает работодатель, если не предоставляет транспорт?",
+      "answer": "Работодатель возмещает работнику расходы на его собственный переезд, переезд членов его семьи и провоз имущества.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 124",
+      "evidence": "расходы по переезду работника, членов его семьи и провозу имущества",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 68–69"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 169"
+        }
+      ]
+    },
+    {
+      "article": "175",
+      "question": "Сохранила ли силу статья 175 в проверенной редакции ТК?",
+      "answer": "Нет, она утратила силу по закону от 02.07.2013 № 185-ФЗ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 128",
+      "evidence": "02.07.2013 N 185-ФЗ",
+      "status": "repealed",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 71"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013027000&nd=49",
+          "locator": "Федеральный закон от 02.07.2013 № 185-ФЗ, положение о статье 175"
+        }
+      ]
+    },
+    {
+      "article": "179",
+      "question": "Каков основной критерий преимущественного права на оставление на работе при сокращении численности или штата?",
+      "answer": "Более высокая производительность труда и квалификация.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 132",
+      "evidence": "работникам с более высокой производительностью труда и квалификацией",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 73"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 179"
+        }
+      ]
+    },
+    {
+      "article": "180",
+      "question": "Не менее чем за какой срок работодатель по общему правилу предупреждает работника организации персонально и под роспись о предстоящем увольнении из-за сокращения штата?",
+      "answer": "За два месяца до увольнения.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 133",
+      "evidence": "персонально и под роспись не менее чем за два месяца до увольнения",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 73"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 180"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 180"
+        }
+      ]
+    },
+    {
+      "article": "185",
+      "question": "Что сохраняют за работником на время обязательного медосмотра?",
+      "answer": "Должность и средний заработок по месту работы.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 134–135",
+      "evidence": "сохраняются место работы (должность) и средний заработок по месту работы",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 74"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002021027010&nd=95",
+          "locator": "Федеральный закон от 02.07.2021 № 311-ФЗ, положение о статье 185"
+        }
+      ]
+    },
+    {
+      "article": "186",
+      "question": "Освобождается ли работник по общему правилу от работы как в день сдачи крови, так и в день связанного с этим медицинского осмотра?",
+      "answer": "Да, в оба дня, если сдача крови и осмотр проходят в разные дни.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 135",
+      "evidence": "в день связанного с этим медицинского осмотра работник освобождается от работы",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 75"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 186"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013048000&nd=9",
+          "locator": "Федеральный закон от 25.11.2013 № 317-ФЗ, положение о статье 186"
+        }
+      ]
+    },
+    {
+      "article": "193",
+      "question": "Сколько рабочих дней ждут письменного объяснения работника перед составлением акта о его непредоставлении при применении дисциплинарного взыскания?",
+      "answer": "Два рабочих дня.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 138",
+      "evidence": "по истечении двух рабочих дней указанное объяснение работником не предоставлено",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 77"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 193"
+        }
+      ]
+    },
+    {
+      "article": "194",
+      "question": "Когда работник по общему правилу считается не имеющим дисциплинарного взыскания, если нового взыскания не было?",
+      "answer": "По прошествии года со дня применения взыскания.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 139",
+      "evidence": "в течение года со дня применения дисциплинарного взыскания",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 77"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 194"
+        }
+      ]
+    },
+    {
+      "article": "198",
+      "question": "С кем помимо своего работника может заключить ученический договор работодатель-организация?",
+      "answer": "С лицом, ищущим работу.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 142",
+      "evidence": "с лицом, ищущим работу, или с работником данной организации",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 79"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 198"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 198"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013027000&nd=49",
+          "locator": "Федеральный закон от 02.07.2013 № 185-ФЗ, положение о статье 198"
+        }
+      ]
+    },
+    {
+      "article": "200",
+      "question": "На какой срок заключается ученический договор?",
+      "answer": "На срок, необходимый для получения соответствующей квалификации.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 142",
+      "evidence": "на срок, необходимый для получения данной квалификации",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 79"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 200"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013027000&nd=49",
+          "locator": "Федеральный закон от 02.07.2013 № 185-ФЗ, положение о статье 200"
+        }
+      ]
+    },
+    {
+      "article": "201",
+      "question": "С какого дня начинает действовать ученический договор?",
+      "answer": "Со дня, указанного в самом договоре.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 142",
+      "evidence": "действует со дня, указанного в этом договоре",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 79"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 201"
+        }
+      ]
+    },
+    {
+      "article": "203",
+      "question": "Чем ограничено время ученичества в течение недели?",
+      "answer": "Недельное время ученичества не может превышать норму рабочего времени для работников соответствующих возраста, профессии и специальности при выполнении соответствующих работ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 143",
+      "evidence": "не должно превышать нормы рабочего времени",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 79"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 203"
+        }
+      ]
+    },
+    {
+      "article": "204",
+      "question": "Что выплачивается ученику в период ученичества?",
+      "answer": "Стипендия.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 143",
+      "evidence": "Ученикам в период ученичества выплачивается стипендия",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 80"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 204"
+        }
+      ]
+    },
+    {
+      "article": "236",
+      "question": "Какую минимальную долю ключевой ставки ТК предусматривает для ежедневной денежной компенсации за задержку зарплаты?",
+      "answer": "Одну сто пятидесятую действующей в соответствующее время ключевой ставки.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 183",
+      "evidence": "не ниже одной сто пятидесятой действующей в это время ключевой ставки",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 102–103"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002016027010&nd=53",
+          "locator": "Федеральный закон от 03.07.2016 № 272-ФЗ, положение о статье 236"
+        }
+      ]
+    },
+    {
+      "article": "238",
+      "question": "Можно ли взыскать с работника упущенную выгоду работодателя по правилам материальной ответственности ТК?",
+      "answer": "Нет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 184",
+      "evidence": "Неполученные доходы (упущенная выгода) взысканию с работника не подлежат",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 103"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 238"
+        }
+      ]
+    },
+    {
+      "article": "241",
+      "question": "В каком размере ограничена материальная ответственность работника по общему правилу?",
+      "answer": "Размером среднего месячного заработка.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 184",
+      "evidence": "в пределах своего среднего месячного заработка",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 103"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 241"
+        }
+      ]
+    },
+    {
+      "article": "247",
+      "question": "Обязан ли работодатель истребовать письменное объяснение работника о причине ущерба?",
+      "answer": "Да.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 187",
+      "evidence": "Истребование от работника письменного объяснения для установления причины возникновения ущерба является обязательным",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 104–105"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 247"
+        }
+      ]
+    },
+    {
+      "article": "248",
+      "question": "Сколько времени есть на распоряжение о взыскании ущерба, не превышающего средний месячный заработок работника?",
+      "answer": "Не позднее одного месяца со дня окончательного установления работодателем размера ущерба.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 187",
+      "evidence": "не позднее одного месяца со дня окончательного установления работодателем размера",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 105"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 248"
+        }
+      ]
+    },
+    {
+      "article": "256",
+      "question": "До какого возраста ребёнка может продолжаться отпуск по уходу за ним?",
+      "answer": "До достижения ребёнком трёх лет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 190",
+      "evidence": "по уходу за ребенком до достижения им возраста трех лет",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 107"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 256"
+        }
+      ]
+    },
+    {
+      "article": "258",
+      "question": "Как часто и на какое минимальное время работающей женщине с одним ребёнком до полутора лет предоставляются дополнительные перерывы для его кормления?",
+      "answer": "Не реже чем каждые три часа, минимум по 30 минут.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 191",
+      "evidence": "не реже чем через каждые три часа продолжительностью не менее 30 минут каждый",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 107"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 258"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 258"
+        }
+      ]
+    },
+    {
+      "article": "267",
+      "question": "Сколько календарных дней ежегодного основного оплачиваемого отпуска предоставляют несовершеннолетнему работнику?",
+      "answer": "31 календарный день.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 196",
+      "evidence": "продолжительностью 31 календарный день",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 110"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 267"
+        }
+      ]
+    },
+    {
+      "article": "277",
+      "question": "В каком объёме руководитель организации отвечает за причинённый ей прямой действительный ущерб?",
+      "answer": "Он несёт полную материальную ответственность.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 199",
+      "evidence": "несет полную материальную ответственность за прямой действительный ущерб",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 112"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 277"
+        }
+      ]
+    },
+    {
+      "article": "280",
+      "question": "За какой срок руководитель организации письменно предупреждает работодателя при досрочном расторжении договора по своей инициативе?",
+      "answer": "Не позднее чем за один месяц.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 200",
+      "evidence": "в письменной форме не позднее чем за один месяц",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 113"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 280"
+        }
+      ]
+    },
+    {
+      "article": "284",
+      "question": "Каково общее ограничение ежедневной работы по совместительству в день, когда работник занят по основному месту работы?",
+      "answer": "Четыре часа в день.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 202",
+      "evidence": "не должна превышать четырех часов в день",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 113"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 284"
+        }
+      ]
+    },
+    {
+      "article": "286",
+      "question": "Когда совместителю предоставляется ежегодный оплачиваемый отпуск?",
+      "answer": "Одновременно с отпуском по основной работе.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 203",
+      "evidence": "одновременно с отпуском по основной работе",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 114"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 286"
+        }
+      ]
+    },
+    {
+      "article": "289",
+      "question": "Устанавливается ли испытание работнику, принятому на срок до двух месяцев?",
+      "answer": "Нет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 203",
+      "evidence": "испытание работникам не устанавливается",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 114"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 289"
+        }
+      ]
+    },
+    {
+      "article": "291",
+      "question": "Из расчёта скольких дней за месяц работы предоставляют оплачиваемый отпуск или выплачивают компенсацию при увольнении работнику с договором на срок до двух месяцев?",
+      "answer": "Два рабочих дня за месяц.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 204",
+      "evidence": "выплачивается компенсация при увольнении из расчета два рабочих дня за месяц работы",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 114"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 291"
+        }
+      ]
+    },
+    {
+      "article": "295",
+      "question": "Как исчисляется оплачиваемый отпуск сезонного работника за месяц работы?",
+      "answer": "Два рабочих дня за каждый месяц.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 204",
+      "evidence": "два рабочих дня за каждый месяц работы",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 115"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 295"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 295"
+        }
+      ]
+    },
+    {
+      "article": "296",
+      "question": "За сколько дней сезонный работник должен письменно предупредить работодателя о досрочном расторжении договора?",
+      "answer": "За три календарных дня.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 205",
+      "evidence": "о досрочном расторжении трудового договора за три календарных дня",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 115"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 296"
+        }
+      ]
+    },
+    {
+      "article": "299",
+      "question": "Какова обычная максимальная продолжительность вахты?",
+      "answer": "Один месяц.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 206",
+      "evidence": "Продолжительность вахты не должна превышать одного месяца",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 116"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 299"
+        }
+      ]
+    },
+    {
+      "article": "319",
+      "question": "Как часто один из работающих на Крайнем Севере родителей ребёнка до 16 лет может по письменному заявлению получать дополнительный неоплачиваемый выходной?",
+      "answer": "Ежемесячно.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 222",
+      "evidence": "ежемесячно предоставляется дополнительный выходной день без сохранения заработной платы",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 126"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 319"
+        }
+      ]
+    },
+    {
+      "article": "320",
+      "question": "Какова установленная договором продолжительность рабочей недели для женщин в районах Крайнего Севера, если федеральный закон не предусматривает меньшую?",
+      "answer": "36 часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 222",
+      "evidence": "устанавливается 36-часовая рабочая неделя",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 126"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 320"
+        }
+      ]
+    },
+    {
+      "article": "331",
+      "question": "Каким законодательством установлен порядок определения образовательного ценза для допуска к педагогической деятельности?",
+      "answer": "Законодательством РФ в сфере образования.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 237",
+      "evidence": "который определяется в порядке, установленном законодательством Российской Федерации в сфере образования",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 134–135"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 331"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002013027000&nd=49",
+          "locator": "Федеральный закон от 02.07.2013 № 185-ФЗ, положение о статье 331"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002014052010&nd=26",
+          "locator": "Федеральный закон от 22.12.2014 № 443-ФЗ, положение о статье 331"
+        }
+      ]
+    },
+    {
+      "article": "331.1",
+      "question": "Обязан ли работодатель отстранить педагога, если правоохранительные органы сообщили об уголовном преследовании за одно из преступлений, перечисленных в абзацах третьем и четвёртом части второй статьи 331 ТК?",
+      "answer": "Да.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 238",
+      "evidence": "работодатель обязан отстранить от работы (не допускать к работе) педагогического работника",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 135"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002015001010&nd=42",
+          "locator": "Федеральный закон от 31.12.2014 № 489-ФЗ, положение о статье 331.1"
+        }
+      ]
+    },
+    {
+      "article": "332",
+      "question": "С чем связан срок срочного договора для замещения должности профессорско-преподавательского состава в вузе по общему правилу?",
+      "answer": "Со сроком избрания по конкурсу на соответствующую должность.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 239",
+      "evidence": "соответствующие срокам избрания по конкурсу на замещение соответствующей должности",
+      "corroboration": [
+        {
+          "url": "http://publication.pravo.gov.ru/file/pdf?eoNumber=0001202308040045",
+          "locator": "PDF p. 2"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002023032010&nd=86",
+          "locator": "Федеральный закон от 04.08.2023 № 471-ФЗ, положение о статье 332"
+        }
+      ]
+    },
+    {
+      "article": "332.1",
+      "question": "Каков общий предельный возраст для замещения должности ректора государственной или муниципальной образовательной организации высшего образования?",
+      "answer": "Не старше 70 лет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 240",
+      "evidence": "в возрасте не старше семидесяти лет независимо от срока действия трудовых договоров",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 136"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002020022000&nd=3",
+          "locator": "Федеральный закон от 25.05.2020 № 157-ФЗ, положение о статье 332.1"
+        }
+      ]
+    },
+    {
+      "article": "333",
+      "question": "Какова предельная рабочая неделя педагогических работников по статье 333?",
+      "answer": "36 часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 241",
+      "evidence": "не более 36 часов в неделю",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 136–137"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 333"
+        }
+      ]
+    },
+    {
+      "article": "334",
+      "question": "Какой вид ежегодного основного оплачиваемого отпуска полагается педагогическим работникам?",
+      "answer": "Удлинённый.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 241–242",
+      "evidence": "предоставляется ежегодный основной удлиненный оплачиваемый отпуск",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 137"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 334"
+        }
+      ]
+    },
+    {
+      "article": "335",
+      "question": "Какова предельная длительность отпуска, на который педработник организации, осуществляющей образовательную деятельность, имеет право не реже чем через каждые десять лет непрерывной педагогической работы?",
+      "answer": "До одного года.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 242",
+      "evidence": "право на длительный отпуск сроком до одного года",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 137"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 335"
+        }
+      ]
+    },
+    {
+      "article": "336",
+      "question": "Является ли даже однократное применение методов воспитания, связанных с насилием над обучающимся, дополнительным основанием прекращения договора с педагогом?",
+      "answer": "Да.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 242",
+      "evidence": "в том числе однократное, методов воспитания, связанных с физическим и (или) психическим насилием",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 137"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 336"
+        }
+      ]
+    },
+    {
+      "article": "336.1",
+      "question": "Какая процедура по общему правилу предшествует заключению договора на подлежащую конкурсному замещению должность научного работника?",
+      "answer": "Избрание по конкурсу.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 243",
+      "evidence": "предшествует избрание по конкурсу на замещение соответствующей должности",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 137–138"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002014052010&nd=26",
+          "locator": "Федеральный закон от 22.12.2014 № 443-ФЗ, положение о статье 336.1"
+        }
+      ]
+    },
+    {
+      "article": "336.2",
+      "question": "Каков общий предельный возраст замещения должности руководителя государственной или муниципальной научной организации?",
+      "answer": "Не старше 70 лет.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 244",
+      "evidence": "в возрасте не старше семидесяти лет независимо от срока действия трудовых договоров",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 138"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002020022000&nd=3",
+          "locator": "Федеральный закон от 25.05.2020 № 157-ФЗ, положение о статье 336.2"
+        }
+      ]
+    },
+    {
+      "article": "336.3",
+      "question": "Какое возрастное обстоятельство служит дополнительным основанием прекращения договора с руководителем или заместителем руководителя государственной либо муниципальной научной организации?",
+      "answer": "Достижение предельного возраста замещения соответствующей должности.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 244",
+      "evidence": "достижение предельного возраста для замещения соответствующей должности",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 138"
+        },
+        {
+          "url": "http://publication.pravo.gov.ru/file/pdf?eoNumber=0001201412230022",
+          "locator": "PDF p. 9"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002014052010&nd=26",
+          "locator": "Федеральный закон от 22.12.2014 № 443-ФЗ, положение о статье 336.3"
+        }
+      ]
+    },
+    {
+      "article": "350",
+      "question": "Каков верхний предел сокращённой рабочей недели для медицинских работников?",
+      "answer": "39 часов.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 274",
+      "evidence": "не более 39 часов в неделю",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 152–153"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002002001000&nd=99",
+          "locator": "Федеральный закон от 30.12.2001 № 197-ФЗ, положение о статье 350"
+        }
+      ]
+    },
+    {
+      "article": "360",
+      "question": "Сохранила ли силу статья 360 в проверенной редакции ТК?",
+      "answer": "Нет, она утратила силу по закону от 28.06.2021 № 220-ФЗ.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 291",
+      "evidence": "28.06.2021 N 220-ФЗ",
+      "status": "repealed",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 161"
+        },
+        {
+          "url": "http://publication.pravo.gov.ru/file/pdf?eoNumber=0001202106280038",
+          "locator": "PDF p. 7"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002021027010&nd=4",
+          "locator": "Федеральный закон от 28.06.2021 № 220-ФЗ, положение о статье 360"
+        }
+      ]
+    },
+    {
+      "article": "399",
+      "question": "В какой форме излагаются требования работников при их выдвижении в коллективном трудовом споре?",
+      "answer": "В письменной форме.",
+      "source": "sfr_2025_09_01",
+      "locator": "PDF p. 309–310",
+      "evidence": "излагаются в письменной форме и направляются работодателю представительным органом работников",
+      "corroboration": [
+        {
+          "url": "https://sfr.gov.ru/files/branches/kursk/2023/06/197_FZ.pdf",
+          "locator": "PDF p. 171–172"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002006027000&nd=93",
+          "locator": "Федеральный закон от 30.06.2006 № 90-ФЗ, положение о статье 399"
+        },
+        {
+          "url": "https://www.szrf.ru/api/issues/document?volid=1002011048000&nd=12",
+          "locator": "Федеральный закон от 22.11.2011 № 334-ФЗ, положение о статье 399"
+        }
+      ]
+    }
+  ]
+}
