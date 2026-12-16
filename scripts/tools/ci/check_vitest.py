@@ -51,8 +51,7 @@ from _common import (  # noqa: E402
     parse_allowlist,
     regenerated_value,
     rel_to_repo,
-    render_entries,
-    render_other_sections,
+    render_allowlist,
     run_cmd,
     was_now_line,
 )
@@ -113,20 +112,18 @@ def parse_failures(json_report: Path) -> list[str]:
 
 
 def write_allowlist(failures: list[str], version: str, reason: str, existing: Allowlist) -> None:
-    lines = [HEADER.rstrip("\n")]
-    if failures:
-        lines.append("")
-        # Notes ride along with the ids that survive; a note whose id is no
-        # longer failing disappears together with that id. A newly measured
-        # id has no note yet, so it gets the TODO placeholder -- otherwise
-        # --generate would write a file its own parser rejects.
-        lines.extend(render_entries(failures, fill_missing_notes(failures, existing.notes)))
-    lines.append("")
-    lines.append("[vitest]")
-    lines.append(f"version={version}")
-    lines.append(f"{REGENERATED_KEY}={regenerated_value(reason)}")
-    lines.extend(render_other_sections(existing.sections, skip={"vitest"}))
-    ALLOWLIST_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    # Notes ride along with the ids that survive; a note whose id is no
+    # longer failing disappears together with that id. A newly measured
+    # id has no note yet, so it gets the TODO placeholder -- otherwise
+    # --generate would write a file its own parser rejects.
+    header = existing.header or HEADER.rstrip("\n").splitlines()
+    notes = fill_missing_notes(failures, existing.notes) if failures else {}
+    body = [
+        f"version={version}",
+        f"{REGENERATED_KEY}={regenerated_value(reason)}",
+    ]
+    text = render_allowlist(header, failures, notes, existing.sections, "vitest", body)
+    ALLOWLIST_PATH.write_text(text, encoding="utf-8", newline="\n")
 
 
 def main() -> int:

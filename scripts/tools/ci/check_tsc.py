@@ -53,8 +53,8 @@ from _common import (  # noqa: E402
     parse_allowlist,
     regenerated_value,
     rel_to_repo,
+    render_allowlist,
     render_entries,
-    render_other_sections,
     run_cmd,
     was_now_line,
 )
@@ -91,11 +91,9 @@ def parse_errors(log_path: Path) -> list[str]:
 def write_allowlist(
     error_files: list[str], baseline: int, version: str, reason: str, existing: Allowlist
 ) -> None:
-    """Rewrite the ``[tsc-files]`` section in place, preserving the vitest
-    preamble entries that check_vitest.py --generate already wrote, with
-    their ``# ^`` notes (plain comment headers are not preserved by the
-    parser, so run check_vitest.py's --generate first if a fresh header is
-    wanted).
+    """Rewrite the ``[tsc-files]`` section in place, preserving the leading
+    comment header, vitest preamble entries with their ``# ^`` notes, and the
+    relative order of all other sections.
 
     ``[tsc-files]`` is the one section whose bare lines are data, so its
     file paths are entries like any other: each one needs a ``# ^`` note, a
@@ -103,18 +101,24 @@ def write_allowlist(
     a newly measured path gets the TODO placeholder so the generated file
     passes its own parser.
     """
-    lines = render_entries(existing.entries, existing.notes)
     section = existing.sections.get("tsc-files")
     file_notes = section.notes if section else {}
     paths = sorted(set(error_files))
-    lines.append("")
-    lines.append("[tsc-files]")
-    lines.append(f"version={version}")
-    lines.extend(render_entries(paths, fill_missing_notes(paths, file_notes)))
-    lines.append(f"baseline={baseline}")
-    lines.append(f"{REGENERATED_KEY}={regenerated_value(reason)}")
-    lines.extend(render_other_sections(existing.sections, skip={"tsc-files"}))
-    ALLOWLIST_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    body = [
+        f"version={version}",
+        *render_entries(paths, fill_missing_notes(paths, file_notes)),
+        f"baseline={baseline}",
+        f"{REGENERATED_KEY}={regenerated_value(reason)}",
+    ]
+    text = render_allowlist(
+        existing.header,
+        existing.entries,
+        existing.notes,
+        existing.sections,
+        "tsc-files",
+        body,
+    )
+    ALLOWLIST_PATH.write_text(text, encoding="utf-8", newline="\n")
 
 
 def main() -> int:
