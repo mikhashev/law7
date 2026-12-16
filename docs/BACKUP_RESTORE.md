@@ -9,39 +9,32 @@ This guide explains how to create and restore database backups for the law7 proj
 - [Creating Backups](#creating-backups)
 - [Verifying Backups](#verifying-backups)
 - [Restoring from Backup](#restoring-from-backup)
+- [Post-Restore Migrations](#post-restore-migrations)
 - [Sharing Backups](#sharing-backups)
 - [Troubleshooting](#troubleshooting)
 
 ## Overview
 
-The law7 project uses three databases:
+The law7 project uses two databases:
 
 | Database | Purpose | Backed Up? | Size (approx) |
 |----------|---------|------------|---------------|
-| PostgreSQL | Legal documents metadata and content | Yes | ~217 MB |
-| Qdrant | Vector embeddings for semantic search | Yes | ~2-300 MB |
-| Redis | Removed 2026-09-14; add back when a cache is actually implemented | N/A | - |
+| PostgreSQL | Legal documents metadata, consolidated codes, court decisions, interpretations | Yes | ~217 MB |
+| Qdrant | Optional vector embeddings (`law_chunks` collection) | Yes | ~2–300 MB (when populated) |
 
-**Total backup size**: ~218 MB compressed (current)
+*Note: Redis was removed on 2026-09-14 and is not part of the stack or backups.*
+
+**Total backup size**: ~218 MB compressed (2026-02-11 snapshot)
 
 ### What Gets Backed Up
 
-- **PostgreSQL**: All tables including documents (1.1M+), document_content (47K+), code_article_versions (6K+), amendment tracking
-- **Qdrant**: The `law_chunks` collection with vector embeddings (265 in current backup, full sync pending)
+- **PostgreSQL**: All tables (`documents`, `document_content`, `consolidated_codes`, `code_article_versions`, `amendment_applications`, `court_decisions`, `official_interpretations`, reference tables)
+- **Qdrant**: The `law_chunks` collection snapshot
 - **Configuration**: `.env.example` template (not actual credentials)
 
 ### Database Statistics (Current Backup)
 
-As of the 2026-02-11 snapshot (measured 2026-09-14):
-
-| Metric | Count |
-|--------|-------|
-| Total Documents | 1,136,605 |
-| Documents with Content | 47,871 (4.2%) |
-| Code Articles | 6,232 (22 of 23 consolidated codes; KAS_RF pending) |
-| Amendment Applications | 0 (consolidation engine not yet run on real data) |
-| Qdrant Vectors | 265 (test data - full embeddings pending) |
-| Years Covered | 2019-2026 |
+See [SCOPE.md](SCOPE.md) for the authoritative measured counts (documents, annotation rows, consolidated code articles, court decisions, interpretations, Qdrant vectors, and snapshot freshness) for `law7_backup_20260211_014519.tar.gz` (data up to 2026-02-06).
 
 ## Quick Start: Download Latest Backup
 
@@ -59,29 +52,35 @@ The latest backup is available for download:
 
 ```bash
 # 1. Download backup from link above
-# 2. Clone repository
+# 2. Clone repository and configure credentials (keep root .env and docker/.env passwords in sync)
 git clone https://github.com/mikhashev/law7
-cd law7/docker
+cd law7
+cp .env.example .env
+cp docker/.env.example docker/.env
 
-# 3. Place downloaded .tar.gz in backups/ directory
-# 4. Start Docker services
-docker-compose up -d
-
-# 5. Restore backup
+# 3. Place downloaded .tar.gz in docker/backups/
+# 4. Start Docker services and restore backup
+cd docker
+docker compose up -d
 ./restore.sh law7_backup_20260211_014519
+cd ..
+
+# 5. Apply post-restore SQL migrations (see "Post-Restore Migrations" below)
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
 ```
 
 ### Legal Disclaimer
 
-**IMPORTANT**: This backup contains legal documents from official Russian government sources (pravo.gov.ru).
+**IMPORTANT**: This backup contains legal documents from official Russian government portals (`publication.pravo.gov.ru`, `kremlin.ru`, `government.ru`). See [DISCLAIMER.md](DISCLAIMER.md) for full details.
 
-- **Official government documents** are in the **public domain** under Russian Civil Code Article 1259
+- **Official government documents** are outside copyright protection under Russian Civil Code Article 1259(6)(1)
 - **NOT for official use** in court or government bodies
 - **NO guarantee of accuracy, completeness, or timeliness**
 - Always verify against original sources for official purposes
 
-The **software and database structure** are licensed under AGPL-3.0.
-The **legal documents themselves** are public domain under Russian law.
+The **software and database structure** are licensed under AGPL-3.0 with an additional permission under Section 7 (see [LICENSE](../LICENSE) and [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
+The **official legal texts themselves** are public domain under Russian law.
 
 ## Creating Backups
 
@@ -95,7 +94,7 @@ cd docker
 This creates a timestamped backup in `docker/backups/`:
 ```
 backups/
-└── law7_backup_20250124_120000/
+└── law7_backup_20260211_014519/
     ├── README.md
     ├── .env.example
     ├── postgresql/
@@ -108,8 +107,8 @@ backups/
 
 The script also creates a compressed archive ready for sharing:
 ```
-law7_backup_20250124_120000.tar.gz
-law7_backup_20250124_120000.tar.gz.sha256
+law7_backup_20260211_014519.tar.gz
+law7_backup_20260211_014519.tar.gz.sha256
 ```
 
 ### Prerequisites
@@ -117,7 +116,7 @@ law7_backup_20250124_120000.tar.gz.sha256
 Ensure containers are running before backing up:
 ```bash
 cd docker
-docker-compose up -d
+docker compose up -d
 ```
 
 ### What the Script Does
@@ -135,7 +134,7 @@ docker-compose up -d
 
 ```bash
 cd docker
-./check-backup.sh backups/law7_backup_20250124_120000.tar.gz
+./check-backup.sh backups/law7_backup_20260211_014519.tar.gz
 ```
 
 ### What Gets Checked
@@ -146,7 +145,7 @@ cd docker
 4. Database statistics from README
 5. File sizes
 
-### Output Example
+### Output Example (Illustrative)
 
 ```
 ======================================================================
@@ -155,24 +154,19 @@ cd docker
 
 [====] Verifying Archive Integrity
 [SUCCESS] Archive integrity: OK
-[INFO] Archive size: 987.32 MB (1035423744 bytes)
+[INFO] Archive size: 218.xx MB
 
 [====] Verifying SHA256 Checksum
 [SUCCESS] Checksum verification: PASSED
 
 [====] Required Files Check
-[SUCCESS]   [FOUND]  postgresql/law7.dump  (650.23 MB)
-[SUCCESS]   [FOUND]  qdrant/law_chunks.snapshot  (320.15 MB)
-[SUCCESS]   [FOUND]  .env.example  (2.45 KB)
-[SUCCESS]   [FOUND]  README.md  (3.21 KB)
+[SUCCESS]   [FOUND]  postgresql/law7.dump
+[SUCCESS]   [FOUND]  qdrant/law_chunks.snapshot
+[SUCCESS]   [FOUND]  .env.example
+[SUCCESS]   [FOUND]  README.md
 
 [====] Database Statistics
-
-| Metric        | Count    |
-|---------------|----------|
-| Documents     | 1136605  |
-| Code Articles | 6232     |
-| Qdrant Vectors| 265      |
+(Prints the table recorded in the archive's README.md — compare against docs/SCOPE.md)
 ```
 
 ## Restoring from Backup
@@ -181,15 +175,15 @@ cd docker
 
 ```bash
 cd docker
-./restore.sh law7_backup_20250124_120000
+./restore.sh law7_backup_20260211_014519
 ```
 
 ### Prerequisites for Restore
 
-1. **Docker and Docker Compose** installed
+1. **Docker and Docker Compose v2** (`docker compose`) installed
    - Download from https://www.docker.com/products/docker-desktop/
 2. **2+ GB free disk space**
-3. **Ports available**: 5433, 6333, 6380 (or configure alternatives)
+3. **Ports available**: `5433` (PostgreSQL), `6333` (Qdrant) — or configure alternatives in `.env`
 4. **Git** (to clone repository)
 
 ### Step-by-Step Restore
@@ -223,6 +217,9 @@ cp .env.example .env
 # OR restore the credentials shipped inside the backup itself:
 cp backups/law7_backup_*/.env.example .env
 
+# Also create the repo-root .env with matching DB_PASSWORD for the MCP server and Python scripts:
+cp ../.env.example ../.env
+
 # Edit if needed (nano, vim, or any text editor)
 nano .env
 ```
@@ -236,7 +233,7 @@ DB_PORT=5434
 #### 4. Start Containers
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 Wait for containers to be healthy (10-20 seconds).
@@ -244,7 +241,7 @@ Wait for containers to be healthy (10-20 seconds).
 #### 5. Restore Database
 
 ```bash
-./restore.sh law7_backup_20250124_120000
+./restore.sh law7_backup_20260211_014519
 ```
 
 The script will:
@@ -256,21 +253,24 @@ The script will:
 6. Upload Qdrant snapshot
 7. Verify the restore
 
-#### 6. Verify Restore
+#### 6. Apply Post-Restore Migrations
+
+`restore.sh` loads the raw 2026-02-11 dump and does **not** automatically apply subsequent SQL migrations under `docker/postgres/migrations/`. See [Post-Restore Migrations](#post-restore-migrations) below to align `consolidated_codes` (`003`–`004`) and optionally apply the audited article corrections (`005`–`012`).
+
+#### 7. Verify Restore
 
 ```bash
 # Check PostgreSQL document count
 docker exec law7-postgres psql -U law7 -d law7 -c "SELECT COUNT(*) FROM documents;"
-# Expected: ~1136605 (as of the 2026-02-11 snapshot, measured 2026-09-14)
 
 # Check Qdrant collection info
 curl http://localhost:6333/collections/law_chunks
-# Expected: "points": 265, "vectors": 265 (test data - full embeddings pending)
 
 # Check code article versions
 docker exec law7-postgres psql -U law7 -d law7 -c "SELECT COUNT(*) FROM code_article_versions;"
-# Expected: ~6232
 ```
+
+Compare these counts (or the output of the `get-statistics` MCP tool) against [SCOPE.md](SCOPE.md).
 
 ### Confirm Prompt
 
@@ -280,14 +280,67 @@ This will REPLACE the current database with the backup.
 Continue? (y/N):
 ```
 
+## Post-Restore Migrations
+
+The published SHA-256 checksum (`70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`) verifies the raw `.tar.gz` backup archive **before** extraction and local SQL migrations. Because the public backup was captured on `2026-02-11`, migrations added after that date are not inside `law7.dump`.
+
+> **Important:** Do **not** run `003_*.sql` as a glob. `docker/postgres/migrations/003_add_download_urls_column.sql` is an earlier migration already present in the 2026-02-11 dump; only the explicit files listed below are post-backup migrations.
+
+### 1. Schema and `consolidated_codes` Founding-Act Alignment (Recommended for All Restores)
+
+Both migrations are idempotent and align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`):
+
+- `docker/postgres/migrations/003_consolidated_codes_official_acts.sql` — verified founding acts, dates, and official URLs for all registered codes
+- `docker/postgres/migrations/004_consolidated_codes_referents.sql` — explicit `official_url_kind`, `official_text_eo_number`, and `ips_document_type` referents
+
+Run from the repository root:
+
+```bash
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
+```
+
+### 2. Audited Article Corrections (`005`–`012`)
+
+These migrations apply verified article-number, article-boundary, and repeal-notice fixes to `code_article_versions` while preserving original import timestamps:
+
+- `005_koap_article_numbers.sql`
+- `006_labor_article_boundaries.sql`
+- `007_civil_article_boundaries.sql`
+- `008_imported_repeal_notices.sql`
+- `009_koap_collapsed_numbers.sql`
+- `010_code_article_numbers.sql`
+- `011_verified_article_numbers.sql`
+- `012_verified_land_housing_forest_numbers.sql`
+
+- **Keep an unmigrated restore** if you want to reproduce the unmodified 2026-02-11 baseline counts in [SCOPE.md](SCOPE.md).
+- **Apply `005`–`012`** on your working/audit database for day-to-day MCP queries and to run `LAW7_TEST_PUBLIC_BACKUP=1 npm test` or `node scripts/tools/audit_articles.mjs` (see [article-audit.md](../scripts/tools/article-audit.md)).
+
+Run from the repository root (Bash / Git Bash / WSL):
+
+```bash
+for migration in \
+  docker/postgres/migrations/005_koap_article_numbers.sql \
+  docker/postgres/migrations/006_labor_article_boundaries.sql \
+  docker/postgres/migrations/007_civil_article_boundaries.sql \
+  docker/postgres/migrations/008_imported_repeal_notices.sql \
+  docker/postgres/migrations/009_koap_collapsed_numbers.sql \
+  docker/postgres/migrations/010_code_article_numbers.sql \
+  docker/postgres/migrations/011_verified_article_numbers.sql \
+  docker/postgres/migrations/012_verified_land_housing_forest_numbers.sql
+do
+  docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < "$migration" || exit 1
+done
+```
+
 ## Sharing Backups
 
 ### What to Share
 
 Share these files:
 ```
-law7_backup_20250124_120000.tar.gz
-law7_backup_20250124_120000.tar.gz.sha256
+law7_backup_20260211_014519.tar.gz
+law7_backup_20260211_014519.tar.gz.sha256
 ```
 
 ### How to Share
@@ -339,7 +392,7 @@ docker exec -i law7-postgres pg_restore -U law7 -d law7 -j 1 \
 **Solution**: Manually delete before restore:
 ```bash
 curl -X DELETE "http://localhost:6333/collections/law_chunks"
-./restore.sh law7_backup_20250124_120000
+./restore.sh law7_backup_20260211_014519
 ```
 
 ### Checksum Verification Failed
@@ -361,12 +414,12 @@ curl -X DELETE "http://localhost:6333/collections/law_chunks"
 docker ps
 
 # Check logs
-docker-compose logs postgres
-docker-compose logs qdrant
+docker compose logs postgres
+docker compose logs qdrant
 
 # Re-create containers
-docker-compose down -v
-docker-compose up -d
+docker compose down -v
+docker compose up -d
 ```
 
 ### Permission Denied on Scripts
@@ -484,7 +537,10 @@ docker exec -i law7-postgres psql -U law7 -d law7 < law7.sql
 
 ## Additional Resources
 
+- [SCOPE.md](SCOPE.md) - Measured current state and baseline vs. migrated rules
+- [ROADMAP.md](ROADMAP.md) - Planned stages and out-of-scope list
 - [CLAUDE.md](../CLAUDE.md) - Project overview and setup
 - [DATA_PIPELINE.md](DATA_PIPELINE.md) - Data pipeline documentation
+- [article-audit.md](../scripts/tools/article-audit.md) - Replaying the article audit on a migrated backup
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/current/backup.html)
 - [Qdrant Snapshots](https://qdrant.tech/documentation/concepts/snapshots/)

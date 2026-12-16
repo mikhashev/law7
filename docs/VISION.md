@@ -42,12 +42,13 @@ Each participant runs their local scraper for one or more jurisdictions:
 
 ### 3. Data Distribution
 
-**Publication Format**: JSON / JSONL / CSV + markdown diffs
+**Core Principle (Transport-Neutral):** Federation means any node near an official source can extract and publish signed manifests and snapshots, and anyone can verify them against official source hashes — without tying the protocol to a specific storage or P2P transport layer (see [SCOPE.md](SCOPE.md) and [ROADMAP.md](ROADMAP.md)).
+
+**Publication Format**: Signed manifests + snapshots (JSON / JSONL / archive dumps + diffs)
 
 **Storage Options**:
-- Public buckets (S3, Cloudflare R2, Backblaze B2)
-- IPFS for distributed storage
-- Hybrid approach
+- Public HTTP / object storage mirrors (S3, Cloudflare R2, Backblaze B2, Git releases)
+- Independent community mirrors hosting verified snapshots
 
 **Directory Structure**:
 ```
@@ -57,10 +58,9 @@ Each participant runs their local scraper for one or more jurisdictions:
   br/...
 ```
 
-**Distribution Methods**:
-- IPFS with pubsub
-- libp2p gossip protocol
-- Simple webhook notifications
+**Distribution & Discovery Methods**:
+- Signed manifests (e.g., TUF / transparency-log style metadata)
+- Webhook notifications
 - RSS/Atom feeds per country
 
 ### 4. Verification
@@ -96,6 +96,8 @@ Any node can independently download the original from the specified URL and veri
   - Reputation system (simpler than git, but similar concept)
 
 ## Country Adapter Pattern
+
+> **Design sketch (`Phase 2`):** The snippet below illustrates the target conceptual interface. The current `Phase 1` Python base abstractions (`BaseScraper`, `BaseParser`, `DocumentSync`) live in `scripts/country_modules/base/` — see [CLAUDE.md](../CLAUDE.md).
 
 To add a new country, implement the following interface:
 
@@ -136,17 +138,13 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for commit conventions and development
 ## Current Status
 
 ### Phase 1: Operational (Russia)
-As of the 2026-02-11 snapshot (measured 2026-09-14):
-- 1,136,605 documents indexed
-- 22 of 23 consolidated Russian legal codes imported (KAS_RF pending)
-- MCP server with 13 tools functional
-- Sources: pravo.gov.ru, kremlin.ru, government.ru
+See [SCOPE.md](SCOPE.md) for current measured counts (documents, consolidated codes, MCP tools, and tests).
+- Official sources: `publication.pravo.gov.ru`, `kremlin.ru`, `government.ru`
 
 ### Phase 2: Planned (Global)
-- Multi-country support architecture
-- Distributed data distribution (IPFS/libp2p)
+- Multi-country support architecture (per-jurisdiction source adapters)
+- Transport-neutral distributed verification and third-party mirrors (signed manifests + official source hashes)
 - Community verification system
-- Country adapter framework
 - Delta updates and change tracking
 
 ## Resources
