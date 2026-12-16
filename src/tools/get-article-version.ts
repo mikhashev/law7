@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod';
-import { numericString } from './schema-utils.js';
+import { articleNumber } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   getCurrentArticleVersion,
@@ -19,7 +19,7 @@ import {
 // Input schema for get-article-version tool
 export const GetArticleVersionInputSchema = z.object({
   code_id: z.string().describe('Code ID (e.g., "GK_RF", "TK_RF")'),
-  article_number: numericString('Article number (e.g., "123", "80")'),
+  article_number: articleNumber('Article number (e.g., "123", "80")'),
   as_of_date: z.string().optional().describe('Query article as of specific date (YYYY-MM-DD). If not provided, returns current version.'),
   include_amendment_chain: z.boolean().optional().default(false).describe('Include full amendment history'),
 });

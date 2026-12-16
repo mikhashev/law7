@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod';
-import { numericString } from './schema-utils.js';
+import { articleNumber, numericString } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { query as dbQuery } from '../db/postgres.js';
 
@@ -12,7 +12,7 @@ import { query as dbQuery } from '../db/postgres.js';
 export const GetRegionalKoapArticleInputSchema = z.object({
   region_id: numericString('Region ID (OKATO code, e.g., "77" for Moscow)'),
   code_id: z.string().optional().describe('Code ID (e.g., "KOAP_MOSCOW") - inferred from region if not provided'),
-  article_number: numericString('Article number (e.g., "1.1", "5.35")'),
+  article_number: articleNumber('Article number (e.g., "1.1", "5.35")'),
   version_date: z.string().optional().describe('Version date (YYYY-MM-DD) - defaults to current version'),
 });
 

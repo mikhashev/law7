@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod';
-import { numericString } from './schema-utils.js';
+import { articleNumber } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   getAmendmentChain,
@@ -17,7 +17,7 @@ import {
 // Input schema for trace-amendment-history tool
 export const TraceAmendmentHistoryInputSchema = z.object({
   code_id: z.string().describe('Code ID (e.g., "GK_RF", "TK_RF")'),
-  article_number: numericString('Article number (e.g., "123"). If not provided, shows amendment history for entire code.').optional(),
+  article_number: articleNumber('Article number (e.g., "123"). If not provided, shows amendment history for entire code.').optional(),
   include_details: z.boolean().optional().default(true).describe('Include detailed change information'),
   limit: z.number().optional().default(50).describe('Maximum number of amendments to show'),
 });
