@@ -221,7 +221,7 @@ CODE_METADATA = {
         "original_date": date(2002, 7, 24),
         "kremlin_bank": "18937",
         "kremlin_url": "http://www.kremlin.ru/acts/bank/18937",
-        "pravo_nd": None,
+        "pravo_nd": "102079219",
         "government_url": "http://government.ru/docs/all/97382/",
     },
     "UPK_RF": {
@@ -246,7 +246,7 @@ CODE_METADATA = {
         "name": "Градостроительный кодекс Российской Федерации",
         "eo_number": "190-ФЗ",
         "original_date": date(2004, 12, 29),
-        "pravo_nd": None,
+        "pravo_nd": "102090643",
         "government_url": "http://government.ru/docs/all/97828/",
     },
     # Criminal Executive Code
@@ -254,7 +254,7 @@ CODE_METADATA = {
         "name": "Уголовно-исполнительный кодекс Российской Федерации",
         "eo_number": "1-ФЗ",
         "original_date": date(1997, 1, 8),
-        "pravo_nd": None,
+        "pravo_nd": "102045146",
         "government_url": "http://government.ru/docs/all/96249/",
     },
     # Air Code
@@ -262,7 +262,7 @@ CODE_METADATA = {
         "name": "Воздушный кодекс Российской Федерации",
         "eo_number": "60-ФЗ",
         "original_date": date(1997, 3, 19),
-        "pravo_nd": None,
+        "pravo_nd": "102046246",
         "government_url": "http://government.ru/docs/all/96308/",
     },
     # Water Code
@@ -270,7 +270,7 @@ CODE_METADATA = {
         "name": "Водный кодекс Российской Федерации",
         "eo_number": "74-ФЗ",
         "original_date": date(2006, 6, 3),
-        "pravo_nd": None,
+        "pravo_nd": "102107048",
         "government_url": "http://government.ru/docs/all/98126/",
     },
     # Forest Code
