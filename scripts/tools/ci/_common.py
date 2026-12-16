@@ -84,6 +84,7 @@ class Allowlist:
     entries: list  # preamble plain entries, in file order, before any [section]
     sections: dict  # section name -> Section
     notes: dict = field(default_factory=dict)  # entry -> ["# ^ ..."] note lines
+    header: list = field(default_factory=list)  # leading plain "# ..." block before first entry/section
 
 
 def _reject_inline_comment(line: str, where: str) -> None:
@@ -130,6 +131,8 @@ def parse_allowlist(path: Path) -> Allowlist:
     entries: list = []
     notes: dict = {}
     sections: dict = {}
+    header: list = []
+    in_header = True
     current: Section | None = None
     # The entry written on the previous line as (where, entry, note list), or
     # None if the previous line was anything else (blank, comment, header,
@@ -150,7 +153,7 @@ def parse_allowlist(path: Path) -> Allowlist:
         )
 
     if not path.exists():
-        return Allowlist(entries=entries, sections=sections, notes=notes)
+        return Allowlist(entries=entries, sections=sections, notes=notes, header=header)
     text = path.read_text(encoding="utf-8")
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
@@ -166,8 +169,15 @@ def parse_allowlist(path: Path) -> Allowlist:
             continue
         close(pending)
         pending = None
-        if not line or line.startswith("#"):
+        if not line:
+            if in_header and header:
+                header.append("")
             continue
+        if line.startswith("#"):
+            if in_header:
+                header.append(raw_line.rstrip())
+            continue
+        in_header = False
         if line.startswith("[") and line.endswith("]"):
             name = line[1:-1].strip()
             current = sections.setdefault(name, Section(name=name))
@@ -192,7 +202,9 @@ def parse_allowlist(path: Path) -> Allowlist:
         current.lines.append(line)
         pending = (where, line, current.notes.setdefault(line, []))
     close(pending)
-    return Allowlist(entries=entries, sections=sections, notes=notes)
+    while header and not header[-1]:
+        header.pop()
+    return Allowlist(entries=entries, sections=sections, notes=notes, header=header)
 
 
 def rel_to_repo(path: Path) -> str:
@@ -417,6 +429,41 @@ def render_other_sections(sections: dict, skip: set[str]) -> list[str]:
             out.append(f"{key}={value}")
         out.extend(render_entries(section.lines, section.notes))
     return out
+
+
+def render_allowlist(
+    header: Sequence[str],
+    entries: Sequence[str],
+    notes: dict,
+    existing_sections: dict,
+    updated_section: str,
+    updated_body: Sequence[str],
+) -> str:
+    """Render a full ``known_failures.txt`` file, updating one section in place.
+
+    Preserves the leading comment header, preamble entries with ``# ^`` notes,
+    and existing section order without emitting a leading blank line.
+    """
+    blocks: list[list[str]] = []
+    if header:
+        blocks.append(list(header))
+    entry_lines = render_entries(entries, notes)
+    if entry_lines:
+        blocks.append(entry_lines)
+
+    replaced = False
+    for name, section in existing_sections.items():
+        if name == updated_section:
+            blocks.append([f"[{name}]", *updated_body])
+            replaced = True
+        else:
+            body = [f"{key}={value}" for key, value in section.kv.items()]
+            body.extend(render_entries(section.lines, section.notes))
+            blocks.append([f"[{name}]", *body])
+    if not replaced:
+        blocks.append([f"[{updated_section}]", *updated_body])
+
+    return "\n\n".join("\n".join(block) for block in blocks) + "\n"
 
 
 def check_tool_version(
