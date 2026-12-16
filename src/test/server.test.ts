@@ -144,3 +144,61 @@ describe('MCP server tool dispatch', () => {
     expect(textOf(result)).toContain('Unknown tool: no-such-tool');
   });
 });
+
+/**
+ * The exact text a client sees when its arguments fail validation. This is the
+ * server's contract with the model on the other end, so pin it verbatim: a zod
+ * upgrade that rewords or drops a message must show up as a test diff.
+ */
+describe('MCP server validation error text', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function errorText(name: string, args: Record<string, unknown>): Promise<string> {
+    const client = await connectedClient();
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError).toBe(true);
+    return textOf(result);
+  }
+
+  it.each([
+    ['get-article-version', { code_id: 'KoAP_RF' }],
+    ['get-regional-koap-article', { region_id: '77' }],
+  ])('%s: a fractional article number asks for a dotted string', async (name, args) => {
+    // JSON.parse turns "12.10" into 12.1 - the trailing zero is already gone.
+    const input = JSON.parse('{"article_number":12.10}');
+    expect(await errorText(name, { ...args, ...input })).toBe(
+      `Error: Invalid arguments for tool "${name}":\n` +
+        '  - article_number: Send a dotted article number as a string (e.g., "12.10").'
+    );
+  });
+
+  it('reports a missing required field', async () => {
+    expect(await errorText('get-law', {})).toBe(
+      'Error: Invalid arguments for tool "get-law":\n' +
+        '  - eo_number: Required'
+    );
+  });
+
+  it('reports a wrong type', async () => {
+    expect(await errorText('get-law', { eo_number: '0001202512290061', include_content: 'yes' })).toBe(
+      'Error: Invalid arguments for tool "get-law":\n' +
+        '  - include_content: Expected boolean, received string'
+    );
+  });
+
+  it('reports an enum value outside the allowed set', async () => {
+    expect(await errorText('search-court-decisions', { court_type: 'arbitration' })).toBe(
+      'Error: Invalid arguments for tool "search-court-decisions":\n' +
+        "  - court_type: Invalid enum value. Expected 'supreme' | 'constitutional', received 'arbitration'"
+    );
+  });
+
+  it('reports a value matching no branch of a union', async () => {
+    expect(await errorText('get-article-version', { code_id: 'KoAP_RF', article_number: true })).toBe(
+      'Error: Invalid arguments for tool "get-article-version":\n' +
+        '  - article_number: Invalid input'
+    );
+  });
+});
