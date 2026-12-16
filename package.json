@@ -50,5 +50,8 @@
     "@types/pg": "^8.23.1",
     "typescript": "^5.7.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "undici": "^7.30.5"
   }
 }
