@@ -131,9 +131,10 @@ commit). The gate failing on a version mismatch is by design, not a bug: it
 is the mechanism that makes a silent redefinition of "known" impossible.
 
 Each script's `--generate` mode writes the current tool version alongside
-the fresh measurement, and preserves every other section already in the
-file untouched (so regenerating e.g. just `[ruff]` after a ruff-only bump
-does not clobber `[pytest]`'s `version=` in the same file).
+the fresh measurement, and preserves the leading comment header, section
+order, and every other section already in the file untouched (so
+regenerating e.g. just `[ruff]` after a ruff-only bump does not strip the
+file header or clobber `[pytest]`'s `version=` in the same file).
 
 **`--generate` needs `--reason`.** It records `regenerated=<date> <reason>`
 (UTC date) in the section it rewrote and prints the was → now delta first:

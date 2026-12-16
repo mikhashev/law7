@@ -1005,3 +1005,192 @@ def test_override_version_still_simulates_a_mismatch_without_generate(tmp_path: 
         "9.9.9",
     )
     assert code == 1
+
+
+# ---------------------------------------------------------------------------
+# --generate preserves leading header comments and section order
+# ---------------------------------------------------------------------------
+
+
+def test_ruff_generate_preserves_header_entries_and_section_order(tmp_path: Path, monkeypatch):
+    path = _write(
+        tmp_path / "known_failures.txt",
+        "# Header line 1",
+        "# Header line 2",
+        "",
+        "scripts/test/x.py::test_old",
+        "# ^ tracked in stage 3",
+        "",
+        "[pytest]",
+        "version=8.4.2",
+        "",
+        "[ruff]",
+        "version=0.8.6",
+        "baseline=200",
+    )
+    monkeypatch.setattr(check_ruff, "ALLOWLIST_PATH", path)
+    monkeypatch.setattr(check_ruff, "get_ruff_version", lambda: "0.16.10")
+
+    code = _run(
+        check_ruff,
+        "--json-report",
+        str(_ruff_report(tmp_path, 200)),
+        "--generate",
+        "--reason",
+        "ruff 0.16.10 bump",
+    )
+    assert code == 0
+
+    expected = "\n".join(
+        [
+            "# Header line 1",
+            "# Header line 2",
+            "",
+            "scripts/test/x.py::test_old",
+            "# ^ tracked in stage 3",
+            "",
+            "[pytest]",
+            "version=8.4.2",
+            "",
+            "[ruff]",
+            "version=0.16.10",
+            "baseline=200",
+            f"regenerated={utc_today()} ruff 0.16.10 bump",
+        ]
+    ) + "\n"
+    assert path.read_text(encoding="utf-8") == expected
+
+
+def test_ruff_generate_with_empty_entries_matches_real_known_failures_layout(
+    tmp_path: Path, monkeypatch
+):
+    path = _write(
+        tmp_path / "known_failures.txt",
+        "# Stage 1 debt: mocks target Phase 7A shim modules",
+        "#",
+        "# Keep this header intact.",
+        "",
+        "[pytest]",
+        "version=8.4.2",
+        "",
+        "[ruff]",
+        "version=0.8.6",
+        "baseline=200",
+    )
+    monkeypatch.setattr(check_ruff, "ALLOWLIST_PATH", path)
+    monkeypatch.setattr(check_ruff, "get_ruff_version", lambda: "0.8.6")
+
+    code = _run(
+        check_ruff,
+        "--json-report",
+        str(_ruff_report(tmp_path, 195)),
+        "--generate",
+        "--reason",
+        "fixed 5 findings",
+    )
+    assert code == 0
+
+    expected = "\n".join(
+        [
+            "# Stage 1 debt: mocks target Phase 7A shim modules",
+            "#",
+            "# Keep this header intact.",
+            "",
+            "[pytest]",
+            "version=8.4.2",
+            "",
+            "[ruff]",
+            "version=0.8.6",
+            "baseline=195",
+            f"regenerated={utc_today()} fixed 5 findings",
+        ]
+    ) + "\n"
+    assert path.read_text(encoding="utf-8") == expected
+
+
+def test_tsc_generate_preserves_header_and_section_order(tmp_path: Path, monkeypatch):
+    path = _write(
+        tmp_path / "known_failures.txt",
+        "# Node allowlist header",
+        "# Keep me too",
+        "",
+        "[vitest]",
+        "version=5.1.2",
+        "",
+        "[tsc-files]",
+        "version=5.9.3",
+        "baseline=0",
+    )
+    monkeypatch.setattr(check_tsc, "ALLOWLIST_PATH", path)
+    monkeypatch.setattr(check_tsc, "get_tsc_version", lambda: "5.9.3")
+
+    code = _run(
+        check_tsc,
+        "--tsc-log",
+        str(_tsc_log(tmp_path, [])),
+        "--generate",
+        "--reason",
+        "re-measured tsc",
+    )
+    assert code == 0
+
+    expected = "\n".join(
+        [
+            "# Node allowlist header",
+            "# Keep me too",
+            "",
+            "[vitest]",
+            "version=5.1.2",
+            "",
+            "[tsc-files]",
+            "version=5.9.3",
+            "baseline=0",
+            f"regenerated={utc_today()} re-measured tsc",
+        ]
+    ) + "\n"
+    assert path.read_text(encoding="utf-8") == expected
+
+
+@pytest.mark.parametrize(
+    "module,flag,version_getter,version,section_name",
+    [
+        (check_pytest, "--junit-xml", "get_pytest_version", "8.4.2", "pytest"),
+        (check_vitest, "--json-report", "get_vitest_version", "2.1.9", "vitest"),
+    ],
+)
+def test_primary_generate_preserves_existing_header_and_falls_back_to_default(
+    tmp_path: Path, monkeypatch, module, flag, version_getter, version, section_name
+):
+    custom = _write(
+        tmp_path / "custom.txt",
+        "# Custom header line",
+        "",
+        f"[{section_name}]",
+        f"version={version}",
+    )
+    monkeypatch.setattr(module, "ALLOWLIST_PATH", custom)
+    monkeypatch.setattr(module, version_getter, lambda: version)
+    assert _run(module, flag, str(_report_for(module, tmp_path)), "--generate", "--reason", "r") == 0
+    assert custom.read_text(encoding="utf-8").startswith("# Custom header line\n\n")
+
+    fresh = tmp_path / "fresh.txt"
+    monkeypatch.setattr(module, "ALLOWLIST_PATH", fresh)
+    assert _run(module, flag, str(_report_for(module, tmp_path)), "--generate", "--reason", "r") == 0
+    assert fresh.read_text(encoding="utf-8").startswith(module.HEADER.rstrip("\n") + "\n\n")
+
+
+def test_headerless_generate_does_not_add_leading_blank_line(tmp_path: Path, monkeypatch):
+    path = _write(tmp_path / "known_failures.txt", "[ruff]", "version=0.8.6", "baseline=200")
+    monkeypatch.setattr(check_ruff, "ALLOWLIST_PATH", path)
+    monkeypatch.setattr(check_ruff, "get_ruff_version", lambda: "0.8.6")
+
+    code = _run(
+        check_ruff,
+        "--json-report",
+        str(_ruff_report(tmp_path, 190)),
+        "--generate",
+        "--reason",
+        "no header fixture",
+    )
+    assert code == 0
+    assert path.read_text(encoding="utf-8").startswith("[ruff]\n")

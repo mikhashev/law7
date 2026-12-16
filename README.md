@@ -5,7 +5,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-orange)](package.json)
 
-> **Current state and vocabulary.** What this repository actually contains today, measured against the live database, is in [docs/SCOPE.md](docs/SCOPE.md); the words the project uses in a specific sense are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Numbers elsewhere in this README are updated by re-measuring, and SCOPE.md wins if they disagree.
+> **Current state, roadmap, and vocabulary.** What this repository actually contains today, measured against the live database, is in [docs/SCOPE.md](docs/SCOPE.md); what comes next (and what is out of scope) is in [docs/ROADMAP.md](docs/ROADMAP.md); the words the project uses in a specific sense are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md) and open [Issues](https://github.com/mikhashev/law7/issues) (`good first issue` / `help wanted`). Numbers elsewhere in this README are updated by re-measuring, and SCOPE.md wins if they disagree.
 
 ## Without Law7
 
@@ -216,7 +216,6 @@ See [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) for complete data pipeline do
 ## Quick Start (Development)
 
 > **Note**: Default ports are PostgreSQL **5433**, Qdrant **6333** (to avoid conflicts with other projects).
-> Redis was removed 2026-09-14; add back when a cache is actually implemented.
 
 ### Option A: Restore from Backup (Recommended - ~5 minutes)
 
@@ -289,10 +288,14 @@ npx @modelcontextprotocol/inspector node dist/index.js
 
 ## More Documentation
 
-- [DATA_PIPELINE.md](docs/DATA_PIPELINE.md) - Complete data pipeline guide
-- [VISION.md](docs/VISION.md) - Future global architecture
+- [SCOPE.md](docs/SCOPE.md) - Measured current state vs. design goals
+- [ROADMAP.md](docs/ROADMAP.md) - Planned stages and what is currently out of scope
+- [GLOSSARY.md](docs/GLOSSARY.md) - Project vocabulary and authoritative definitions
+- [VISION.md](docs/VISION.md) - Future global architecture (`Phase 2`)
+- [DATA_PIPELINE.md](docs/DATA_PIPELINE.md) - Current data pipeline guide
+- [BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) - Database backup and restore guide
 - [DISCLAIMER.md](docs/DISCLAIMER.md) - Legal disclaimer
-- [CONTRIBUTING.md](CONTRIBUTING.md) - Development guidelines
+- [CONTRIBUTING.md](CONTRIBUTING.md) - Development and contribution guidelines
 
 ## License
 

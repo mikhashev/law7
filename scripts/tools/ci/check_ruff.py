@@ -53,8 +53,7 @@ from _common import (  # noqa: E402
     parse_allowlist,
     regenerated_value,
     rel_to_repo,
-    render_entries,
-    render_other_sections,
+    render_allowlist,
     run_cmd,
     was_now_line,
 )
@@ -80,19 +79,24 @@ def count_findings(json_report: Path) -> int:
 
 
 def write_baseline(count: int, version: str, reason: str, existing: Allowlist) -> None:
-    # The pytest node ids (and their "# ^" notes) live in the same file, above
-    # the first section header; carry them through untouched.
-    lines = render_entries(existing.entries, existing.notes)
-    lines.append("")
-    lines.append("[ruff]")
-    lines.append(f"version={version}")
-    lines.append(f"baseline={count}")
-    # Exactly one regenerated= line: the newest. Any previous one lived in the
-    # [ruff] section this function rewrites, so it is replaced rather than
-    # appended to -- the file records the current state, git history the log.
-    lines.append(f"{REGENERATED_KEY}={regenerated_value(reason)}")
-    lines.extend(render_other_sections(existing.sections, skip={"ruff"}))
-    ALLOWLIST_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    # Keep the leading comment header, pytest node ids (and their "# ^" notes),
+    # and all other sections in their original order; only rewrite [ruff].
+    # Exactly one regenerated= line is kept (the newest) -- the file records
+    # the current state, git history the log.
+    body = [
+        f"version={version}",
+        f"baseline={count}",
+        f"{REGENERATED_KEY}={regenerated_value(reason)}",
+    ]
+    text = render_allowlist(
+        existing.header,
+        existing.entries,
+        existing.notes,
+        existing.sections,
+        "ruff",
+        body,
+    )
+    ALLOWLIST_PATH.write_text(text, encoding="utf-8", newline="\n")
 
 
 def main() -> int:
