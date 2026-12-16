@@ -149,6 +149,10 @@ describe('MCP server tool dispatch', () => {
  * The exact text a client sees when its arguments fail validation. This is the
  * server's contract with the model on the other end, so pin it verbatim: a zod
  * upgrade that rewords or drops a message must show up as a test diff.
+ *
+ * The missing-field, wrong-type and enum lines are zod 4's default wording
+ * (zod 3 said "Required", "Expected boolean, received string" and "Invalid
+ * enum value. Expected 'supreme' | 'constitutional', received 'arbitration'").
  */
 describe('MCP server validation error text', () => {
   beforeEach(() => {
@@ -177,21 +181,21 @@ describe('MCP server validation error text', () => {
   it('reports a missing required field', async () => {
     expect(await errorText('get-law', {})).toBe(
       'Error: Invalid arguments for tool "get-law":\n' +
-        '  - eo_number: Required'
+        '  - eo_number: Invalid input: expected string, received undefined'
     );
   });
 
   it('reports a wrong type', async () => {
     expect(await errorText('get-law', { eo_number: '0001202512290061', include_content: 'yes' })).toBe(
       'Error: Invalid arguments for tool "get-law":\n' +
-        '  - include_content: Expected boolean, received string'
+        '  - include_content: Invalid input: expected boolean, received string'
     );
   });
 
   it('reports an enum value outside the allowed set', async () => {
     expect(await errorText('search-court-decisions', { court_type: 'arbitration' })).toBe(
       'Error: Invalid arguments for tool "search-court-decisions":\n' +
-        "  - court_type: Invalid enum value. Expected 'supreme' | 'constitutional', received 'arbitration'"
+        '  - court_type: Invalid option: expected one of "supreme"|"constitutional"'
     );
   });
 

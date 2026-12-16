@@ -23,10 +23,18 @@ export function numericString(description: string, numberSchema = z.number()) {
     .describe(description);
 }
 
-/** JSON numbers cannot distinguish Article 12.10 from Article 12.1. */
+/**
+ * JSON numbers cannot distinguish Article 12.10 from Article 12.1.
+ *
+ * The integer check is a refine, not `.int()`: since zod 4 a failed `.int()`
+ * aborts its union branch, and a union whose branches all abort reports only
+ * a generic "Invalid input", hiding this message from the client. A refine
+ * leaves the number branch as the only non-aborted one, so its issue is
+ * reported as is. `Number.isSafeInteger` also keeps the old `.safe()` bound.
+ */
 export function articleNumber(description: string) {
   return numericString(
     description,
-    z.number().int('Send a dotted article number as a string (e.g., "12.10").').safe(),
+    z.number().refine(Number.isSafeInteger, 'Send a dotted article number as a string (e.g., "12.10").'),
   );
 }
