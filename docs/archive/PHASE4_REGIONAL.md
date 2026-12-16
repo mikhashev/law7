@@ -1,3 +1,5 @@
+> **Historical / archived document.** Written before 2026-09-14; any counts, phase names, architecture claims, or tool lists here are superseded by [SCOPE.md](../SCOPE.md) and [ROADMAP.md](../ROADMAP.md). Kept for historical context only.
+
 # Phase 4: Regional Legislation Support
 
 **Duration:** Months 4-6

@@ -43,10 +43,10 @@ When deploying Law7:
    - Enable SSL for database connections in production
    - Regular security updates
 
-2. **API Configuration**
-   - Keep API keys in environment variables only
+2. **Credentials & Environment Configuration**
+   - Law7 does not require external API keys for operation; keep database passwords and any optional custom secrets in environment variables (`.env`) only
    - Never commit `.env` files to version control
-   - Use different API keys for development and production
+   - Use distinct database credentials for development and production
 
 3. **Network Security**
    - Run services behind a firewall

@@ -30,7 +30,7 @@ Both `known_failures.txt` files are position-sensitive:
 
 ```
 scripts/test/x.py::test_y
-# ^ broken since migration 003, see audit/PLAN stage 3
+# ^ broken since migration 003, see docs/ROADMAP.md Stage 3
 
 [pytest]
 version=8.4.2

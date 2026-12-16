@@ -44,9 +44,14 @@ While we strive to use official government sources (such as pravo.gov.ru, kremli
 - That our parsers correctly interpret all legal documents
 - That all amendments and changes are captured in real-time
 
+## Public Domain Status & Personal Data
+
+- **Official legal acts & court decisions (Russia):** Under Article 1259(6)(1) of the Civil Code of the Russian Federation (Part 4), official documents of state bodies and courts are not objects of copyright and may be collected, stored, and redistributed with attribution to the official source (`pravo.gov.ru`, `kremlin.ru`, `government.ru`, official court portals).
+- **Personal data:** Published legal acts contain no private personal data; court decisions should preserve court-applied anonymization as published by the official source. Law7 runs locally and collects no user telemetry or personal data.
+
 ## AGPL-3.0 License
 
-This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). This means:
+This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0) with an additional permission under Section 7 (see [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)). This means:
 
 - The source code is freely available
 - Any modifications must be shared under the same license
@@ -59,6 +64,29 @@ For any legal matters, please:
 1. Consult with a qualified lawyer licensed in the relevant jurisdiction
 2. Verify information against official government sources
 3. Do not rely solely on AI-generated legal information
+
+## Bilingual Notice (RU / EN)
+
+```text
+ВАЖНОЕ УВЕДОМЛЕНИЕ / IMPORTANT NOTICE
+
+1. Law7 является информационно-справочной системой и не предоставляет
+   юридических консультаций. / Law7 is an information system and does not
+   provide legal advice.
+
+2. Информация основана на официальных источниках, но не является
+   официальной публикацией. Для юридически значимых целей обращайтесь
+   к официальным источникам (pravo.gov.ru). / Information is based on
+   official sources but is not an official publication. For legally
+   significant purposes, refer to official sources.
+
+3. Право и судебная практика могут изменяться. Всегда проверяйте
+   актуальность информации. / Laws and court practice may change.
+   Always verify currency of information.
+
+4. Для сложных правовых вопросов обращайтесь к квалифицированному
+   юристу. / For complex legal issues, consult a qualified lawyer.
+```
 
 ---
 

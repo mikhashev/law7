@@ -1,3 +1,5 @@
+> **Historical naming note:** "Phase 7C" refers to an early 2026 scraper batch (see [docs/GLOSSARY.md](../../docs/GLOSSARY.md) and [docs/ROADMAP.md](../../docs/ROADMAP.md) for current Phase 1 / Stage terminology). Kept as a DevTools portal inspection reference.
+
 # Phase 7C Browser DevTools Analysis Guide
 
 **Purpose:** This guide walks through analyzing the three Phase 7C target portals using browser DevTools to understand their structure before implementing scrapers.

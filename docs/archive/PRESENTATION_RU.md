@@ -1,4 +1,4 @@
-> **Historical / vision document.** Written before 2026-09-14; any counts, coverage claims or tool lists here are superseded by [SCOPE.md](SCOPE.md), which is updated only by re-measuring the database. Kept for context, not as a statement of the current state.
+> **Historical / archived document.** Written before 2026-09-14; any counts, phase names, architecture claims, or tool lists here are superseded by [SCOPE.md](../SCOPE.md) and [ROADMAP.md](../ROADMAP.md). Kept for historical context only.
 
 # Law7
 ## Открытая база правовых документов для AI-ассистентов
@@ -202,10 +202,10 @@ class CountryAdapter:
 
 ## Ресурсы проекта
 
-- **Документация**: [docs/](docs/)
-- **Вклад**: [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Пайплайн данных**: [DATA_PIPELINE.md](DATA_PIPELINE.md)
-- **Видение**: [VISION.md](VISION.md)
+- **Документация**: [docs/](../../docs)
+- **Вклад**: [CONTRIBUTING.md](../../CONTRIBUTING.md)
+- **Пайплайн данных**: [DATA_PIPELINE.md](../DATA_PIPELINE.md)
+- **Видение**: [VISION.md](../VISION.md)
 - **Лицензия**: AGPL-3.0
 
 ---

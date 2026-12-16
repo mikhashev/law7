@@ -65,7 +65,7 @@ HEADER = """\
 # A whole line starting with '#' is a comment; an inline '#' is rejected.
 # Every id MUST carry an issue/stage note on the line directly below it:
 #   scripts/test/x.py::test_y
-#   # ^ broken since migration 003, see audit/PLAN stage 3
+#   # ^ broken since migration 003, see docs/ROADMAP.md Stage 3
 # An id with no '# ^' note below it is rejected and the gate exits 1 -- the
 # rule is enforced by the parser, not left to the reader. A plain '# ...'
 # comment is not a note and does not satisfy it.

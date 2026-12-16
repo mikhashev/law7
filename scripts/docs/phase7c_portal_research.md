@@ -1,3 +1,5 @@
+> **Historical naming note:** "Phase 7C" refers to an early 2026 scraper batch (see [docs/GLOSSARY.md](../../docs/GLOSSARY.md) and [docs/ROADMAP.md](../../docs/ROADMAP.md) for current Phase 1 / Stage terminology). The technical portal observations below are kept for reference.
+
 # Phase 7C Portal Research Analysis
 
 **Generated:** 2026-01-27
@@ -338,7 +340,7 @@ The project already has a working scraper for pravo.gov.ru (main Russian legal p
 ## 9. Sources
 
 - [Pravo.gov.ru API Analysis](pravo_api_analysis.md) - Existing working API scraper
-- [Phase 4 Regional Documentation](../../docs/PHASE4_REGIONAL.md) - Full regional vision
-- [Phase 5 Courts Documentation](../../docs/PHASE5_COURTS.md) - Full court vision
-- [Phase 6 Interpretations Documentation](../../docs/PHASE6_INTERPRETATIONS.md) - Full ministry vision
+- [Phase 4 Regional Documentation](../../docs/archive/PHASE4_REGIONAL.md) - Archived regional notes
+- [Phase 5 Courts Documentation](../../docs/archive/PHASE5_COURTS.md) - Archived court notes
+- [Phase 6 Interpretations Documentation](../../docs/archive/PHASE6_INTERPRETATIONS.md) - Archived ministry notes
 - [Phase 7C GitHub Issue](https://github.com/mikhashev/law7/issues/22) - Implementation requirements

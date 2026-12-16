@@ -1,6 +1,6 @@
 # Glossary
 
-v3 — 2026-09-14. Rows by Ark (v1–v2), rules and checker alignment by CC; reviewed in the Law7 group chat.
+v3 — 2026-09-14. Checked mechanically by `scripts/tools/check_glossary.py` (§5).
 
 One row per word this project uses in a specific sense. The file **points, it does not define**:
 the **Meaning** column paraphrases the document that owns the word, the **Defined by** column names

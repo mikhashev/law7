@@ -210,7 +210,7 @@ class RegionalScraper(BaseScraper):
         # TODO: Implement document fetching from regional portal
         raise NotImplementedError(
             "Regional document fetching requires region-specific implementation. "
-            "See PHASE4_REGIONAL.md for implementation details."
+            "See docs/archive/PHASE4_REGIONAL.md for historical implementation notes."
         )
 
     async def fetch_updates(self, since: date) -> List[RawDocument]:
