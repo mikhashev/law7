@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { numericString } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { AmendmentChain } from '../models/ConsolidatedCode.js';
 import {
   getAmendmentChain,
   getAmendmentApplications,
@@ -33,11 +34,15 @@ function formatDate(date: Date | string | null): string {
   return d.toLocaleDateString('ru-RU');
 }
 
+function previewText(text: string): string {
+  return text.length > 300 ? text.slice(0, 300) + '...' : text;
+}
+
 /**
  * Format article amendment chain
  */
 function formatArticleAmendmentChain(
-  chain: any,
+  chain: AmendmentChain,
   includeDetails: boolean,
   amendmentsApplied: number
 ): string {
@@ -64,12 +69,32 @@ function formatArticleAmendmentChain(
         'article was never amended - it means the amendment history has never been built. ' +
         'Do not present the snapshot below as a complete version history.'
     );
-    parts.push('');
-  } else {
-    parts.push(`**Total Versions**: ${chain.versions.length}`);
-    parts.push(`**Amendments Applied**: ${amendmentsApplied}`);
-    parts.push('');
+    const snapshot = chain.versions[0];
+    parts.push('', '## Stored Snapshot (not a version history)', '');
+    if (snapshot.article_title) parts.push(`- **Title**: ${snapshot.article_title}`);
+    if (snapshot.is_repealed) {
+      parts.push(`- **Repealed**: Yes${snapshot.repealed_date ? ` (${formatDate(snapshot.repealed_date)})` : ''}`);
+    }
+    if (includeDetails && snapshot.article_text) {
+      const preview = previewText(snapshot.article_text);
+      parts.push('', '**Text**:', preview);
+      // The base importer stamps rows with the code's founding act. An editorial
+      // note in the text may identify a later law that introduced the article.
+      // Quote only standalone article-addition notes, preserving their wording.
+      const lines = snapshot.article_text.split(/\r?\n/).map(line => line.trim());
+      const additionNote = /^\(Дополнение стать[её]й\s*[-–—]\s*Федеральный\s+закон\s+от\s+\d{2}\.\d{2}\.\d{4}\s*№\s*\d+-ФЗ\)$/u;
+      for (const note of new Set(lines)) {
+        if (additionNote.test(note) && !preview.includes(note)) {
+          parts.push('', `**Source note from the stored text**: ${note}`);
+        }
+      }
+    }
+    return parts.join('\n');
   }
+
+  parts.push(`**Total Versions**: ${chain.versions.length}`);
+  parts.push(`**Amendments Applied**: ${amendmentsApplied}`);
+  parts.push('');
 
   if (chain.current_version) {
     parts.push(`**Current Version**: ${formatDate(chain.current_version.version_date)}`);
@@ -78,7 +103,7 @@ function formatArticleAmendmentChain(
   }
 
   parts.push('');
-  parts.push(hasRealHistory ? '## Version History' : '## Stored Snapshot (not a version history)');
+  parts.push('## Version History');
   parts.push('');
 
   // Show versions in reverse chronological order
@@ -114,12 +139,7 @@ function formatArticleAmendmentChain(
     if (includeDetails && version.article_text) {
       parts.push('');
       parts.push('**Text**:');
-      const preview = version.article_text.substring(0, 300);
-      if (version.article_text.length > 300) {
-        parts.push(preview + '...');
-      } else {
-        parts.push(preview);
-      }
+      parts.push(previewText(version.article_text));
     }
 
     parts.push('');

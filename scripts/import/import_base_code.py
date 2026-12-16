@@ -1123,6 +1123,11 @@ def validate_and_correct_article_number(
     warnings: List[str] = []
     original = article_number
 
+    # In the KoAP a third component identifies an inserted article (e.g. 8.2.1).
+    # Both delimiters are part of the legal citation.
+    if code_id == "KoAP_RF" and re.fullmatch(r"\d+\.\d+\.\d+", article_number):
+        return article_number, warnings
+
     # Step 1: Handle HTML hierarchy encoding (ONLY for pravo.gov.ru)
     # Multi-dot numbers from government.ru and kremlin.ru are valid legal notation - preserve them
     # Examples from government.ru: "15.121", "15.155-1" are CORRECT (Article 15, Part 12, Subpart 1)
@@ -1201,6 +1206,18 @@ def validate_and_correct_article_number(
     warnings.extend(range_warnings)
 
     return corrected, warnings
+
+
+def _parse_code_html(html: str, code_id: str) -> BeautifulSoup:
+    soup = BeautifulSoup(html, "html.parser")
+    if code_id == "KoAP_RF":
+        # Normalize only a superscript immediately following the article number.
+        # Flattening “Статья 8.2<sup>1</sup>” with get_text() would select 8.21.
+        for sup in soup.find_all("sup", string=re.compile(r"^\d+$")):
+            prefix = sup.previous_sibling
+            if isinstance(prefix, str) and re.fullmatch(r"\s*Статья\s+\d+\.\d+", prefix, re.I):
+                sup.insert_before(".")
+    return soup
 
 
 class BaseCodeImporter:
@@ -1641,7 +1658,7 @@ class BaseCodeImporter:
         Returns:
             Tuple of (raw_articles_list, current_article, current_paragraphs)
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html, code_id)
 
         raw_articles = []
         # Use passed state or initialize fresh
@@ -1819,7 +1836,7 @@ class BaseCodeImporter:
         Returns:
             Tuple of (result_dict, current_article, current_paragraphs)
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html, code_id)
 
         raw_articles = []
         # Use passed state or initialize fresh
@@ -2363,7 +2380,7 @@ class BaseCodeImporter:
         Returns:
             Dictionary with articles list
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html, code_id)
 
         raw_articles = []
 
@@ -2610,7 +2627,7 @@ class BaseCodeImporter:
         Returns:
             List of raw article dictionaries (with unvalidated article_number)
         """
-        soup = BeautifulSoup(html, "html.parser")
+        soup = _parse_code_html(html, code_id)
 
         raw_articles = []
         current_article = None

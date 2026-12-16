@@ -26,6 +26,12 @@ export const GetArticleVersionInputSchema = z.object({
 
 export type GetArticleVersionInput = z.infer<typeof GetArticleVersionInputSchema>;
 
+// save_base_articles stamps these imports with the code's original_date,
+// even when it fetched a later consolidated wording.
+function isBaseImport(source: unknown): boolean {
+  return source === 'kremlin.ru' || source === 'government.ru' || source === 'pravo.gov.ru';
+}
+
 /**
  * Format an article for output
  */
@@ -35,6 +41,8 @@ function formatArticle(
   amendmentChain?: any
 ): string {
   const parts: string[] = [];
+
+  const imported = isBaseImport(article.source);
 
   // Header
   parts.push(`# Article ${article.article_number}`);
@@ -47,6 +55,8 @@ function formatArticle(
     if (article.repealed_date) {
       badges.push(`repealed on ${formatDate(article.repealed_date)}`);
     }
+  } else if (imported) {
+    badges.push('[IMPORTED SNAPSHOT]');
   } else if (article.is_current) {
     badges.push('[CURRENT]');
   } else {
@@ -68,16 +78,23 @@ function formatArticle(
   parts.push('## Metadata');
   parts.push(`- **Code ID**: ${codeId}`);
   parts.push(`- **Article Number**: ${article.article_number}`);
-  parts.push(`- **Version Date**: ${formatDate(article.version_date)}`);
-  parts.push(`- **Status**: ${article.is_current ? 'Current' : 'Historical'}`);
+  if (imported) {
+    parts.push(`- **Import source**: ${article.source}`);
+    parts.push(`- **Stored record date**: ${formatIsoDate(article.version_date)}`);
+    parts.push('- Effective date of this wording: unverified');
+  } else {
+    parts.push(`- **Version Date**: ${formatDate(article.version_date)}`);
+    parts.push(`- **Status**: ${article.is_current ? 'Current' : 'Historical'}`);
+  }
 
   if (article.is_repealed) {
     parts.push(`- **Repealed**: Yes${article.repealed_date ? ` (${formatDate(article.repealed_date)})` : ''}`);
   }
 
   if (article.amendment_eo_number) {
-    parts.push(`- **Source Amendment**: ${article.amendment_eo_number}`);
-    if (article.amendment_date) {
+    const label = imported ? 'Recorded act number' : 'Source Amendment';
+    parts.push(`- **${label}**: ${article.amendment_eo_number}`);
+    if (article.amendment_date && !imported) {
       parts.push(`- **Amendment Date**: ${formatDate(article.amendment_date)}`);
     }
   }
@@ -101,13 +118,17 @@ function formatArticle(
     parts.push('');
 
     for (const version of amendmentChain.versions) {
-      const isCurrent = version.is_current ? ' [CURRENT]' : '';
-      const date = formatDate(version.version_date);
-
-      parts.push(`### ${date}${isCurrent}`);
+      const importedVersion = isBaseImport(version.source);
+      if (importedVersion) {
+        parts.push(`### Imported snapshot (stored record date ${formatIsoDate(version.version_date)})`);
+      } else {
+        const isCurrent = version.is_current ? ' [CURRENT]' : '';
+        parts.push(`### ${formatDate(version.version_date)}${isCurrent}`);
+      }
 
       if (version.amendment_eo_number) {
-        parts.push(`- **Amendment**: ${version.amendment_eo_number}`);
+        const label = importedVersion ? 'Recorded act number' : 'Amendment';
+        parts.push(`- **${label}**: ${version.amendment_eo_number}`);
       }
 
       if (version.is_repealed) {
@@ -210,8 +231,7 @@ function formatNoHistoricalVersion(params: {
   parts.push('');
   parts.push(
     `**REFUSED**: law7 cannot tell you what ${codeId} Article ${articleNumber} said on ${asOfDate}. ` +
-      'No article text is returned below - returning the text we hold would misrepresent ' +
-      "today's wording as the wording in force on the requested date."
+      'The stored records do not establish the wording in force on the requested date.'
   );
   parts.push('');
   parts.push('- **history_available**: false');
@@ -273,11 +293,8 @@ function formatNoHistoricalVersion(params: {
   parts.push('### What you can do instead');
   parts.push('');
   parts.push(
-    '- Call this tool WITHOUT \`as_of_date\` to get the single version law7 actually holds ' +
-      `(dated ${formatIsoDate(oldestVersionDate)}).`
-  );
-  parts.push(
-    '- Treat that result as the text as imported, valid only for the date stamped on it - not as a historical version.'
+    '- Omit as_of_date to inspect the stored text. The base importer copies the code date ' +
+      'onto each article. The effective date of its wording requires separate evidence.'
   );
   parts.push('- For a genuine historical wording, consult the official source (pravo.gov.ru) directly.');
   parts.push('');

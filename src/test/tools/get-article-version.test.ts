@@ -644,6 +644,51 @@ describe('get-article-version tool', () => {
     });
   });
 
+  // The 2026-02-11 backup stamps all three Kremlin imports 1993-12-12.
+  // The texts below retain short excerpts of those rows. On 2008-01-01 the
+  // answers were four years, four years and 19 judges respectively.
+  // Earlier text: https://50.mchs.gov.ru/documents/territorialnoe-zakonodatelstvo/konstituciya-rossiyskoy-federacii-ot-12-dekabrya-1993-goda
+  // Amended text: https://minjust.gov.ru/ru/documents/8011/
+  it.each([
+    ['81', 'Президент Российской Федерации избирается сроком на шесть лет'],
+    ['96', 'Государственная Дума избирается сроком напять лет.'],
+    ['125', 'Конституционный Суд Российской Федерации состоит из 11 судей'],
+  ])('does not date the amended wording of Constitution Article %s to 1993', async (number, text) => {
+    const row = {
+      code_id: 'KONST_RF',
+      article_number: number,
+      article_text: text,
+      version_date: new Date(1993, 11, 12),
+      source: 'kremlin.ru',
+      is_current: true,
+    };
+    vi.mocked(getCodeStructure).mockResolvedValue(null);
+    vi.mocked(getAmendmentChain).mockResolvedValue({
+      code_id: row.code_id, article_number: number, versions: [row], current_version: row,
+    } as any);
+    vi.mocked(getCurrentArticleVersion).mockResolvedValue(row as any);
+
+    const args = { code_id: row.code_id, article_number: number };
+    const historical = await executeGetArticleVersion(
+      GetArticleVersionInputSchema.parse({ ...args, as_of_date: '2008-01-01' })
+    );
+    expect(historical).toContain('**history_available**: false');
+    expect(historical).not.toContain(text);
+    expect(historical).toContain('The effective date of its wording requires separate evidence');
+    expect(historical).not.toContain('valid only for the date stamped on it');
+
+    // Follow the tool's own advice to inspect the undated stored text.
+    const stored = await executeGetArticleVersion(
+      GetArticleVersionInputSchema.parse({ ...args, include_amendment_chain: true })
+    );
+    expect(stored).toContain(text);
+    expect(stored).toContain('[IMPORTED SNAPSHOT]');
+    expect(stored).toContain('**Stored record date**: 1993-12-12');
+    expect(stored).toContain('Effective date of this wording: unverified');
+    expect(stored).not.toContain('[CURRENT]');
+    expect(stored).not.toContain('**Version Date**');
+  });
+
   describe('Error handling', () => {
     it('should handle database errors gracefully', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue({
