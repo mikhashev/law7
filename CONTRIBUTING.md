@@ -1,10 +1,10 @@
 # Contributing to Law7
 
-Thank you for looking. This page has everything you need to propose and land a change.
+Thanks for contributing to Law7. This page explains how to propose, verify, and submit a change.
 
 ## Before You Start
 
-- **Small fixes** (a bug, a typo, a broken link, a missing test): open a pull request directly against `main`.
+- **Small fixes** (a bug, a typo, a broken link, a missing test): fork the repository, create a branch from `main`, and open a pull request directly against `main`.
 - **Anything larger** (a new feature, a database migration, a change to MCP tool output contracts, a new dependency): open an [issue](https://github.com/mikhashev/law7/issues) first so scope and design are agreed before you write the code.
 - **Looking for something to work on?** Read [docs/ROADMAP.md](docs/ROADMAP.md) (especially *What We Are NOT Doing Right Now*) and check open issues labelled [`good first issue`](https://github.com/mikhashev/law7/labels/good%20first%20issue) or [`help wanted`](https://github.com/mikhashev/law7/labels/help%20wanted).
 - **Security problems:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
@@ -42,19 +42,20 @@ Use `uv`, never `pip` directly:
 ```bash
 uv sync
 uv run pytest -q
-uv run ruff check scripts/
 ```
 
 ### CI Gates (What GitHub Actions Checks)
 
-CI (`.github/workflows/ci.yml`) runs version-pinned allowlist gates documented in [scripts/tools/ci/README.md](scripts/tools/ci/README.md). Run them locally before opening a PR so new lint warnings, type errors, or test failures do not turn CI red:
+CI (`.github/workflows/ci.yml`) runs version-pinned allowlist gates documented in [scripts/tools/ci/README.md](scripts/tools/ci/README.md). Note that bare `uv run ruff check scripts/` exits non-zero because of the legacy finding baseline recorded in `scripts/test/known_failures.txt`; `check_ruff.py` is the actual pass/fail gate. Run all four gates locally before opening a PR:
 
 ```bash
-python scripts/tools/ci/check_tsc.py
-python scripts/tools/ci/check_vitest.py
+uv run python scripts/tools/ci/check_tsc.py
+uv run python scripts/tools/ci/check_vitest.py
 uv run python scripts/tools/ci/check_ruff.py
 uv run python scripts/tools/ci/check_pytest.py
 ```
+
+(`check_tsc.py` and `check_vitest.py` use only the Python standard library and also run with plain `python` if you are only working on `src/`.)
 
 If you edit [docs/GLOSSARY.md](docs/GLOSSARY.md), also run its shape checker:
 
@@ -64,7 +65,7 @@ uv run python scripts/tools/check_glossary.py docs/GLOSSARY.md
 
 ### Docker Services (Optional for Offline Unit Tests)
 
-Unit tests run offline without Docker. If you need a live database (PostgreSQL on port `5433`, Qdrant on port `6333`; Redis was removed on 2026-09-14):
+Unit tests run offline without Docker. If you need a live database (PostgreSQL on port `5433`, Qdrant on port `6333`):
 
 ```bash
 cd docker
@@ -82,7 +83,7 @@ npx @modelcontextprotocol/inspector node dist/index.js
 - **Tests with every fix:** A bug fix comes with a test that fails without the fix, plus at least one neighbouring-input check (adjacent format, boundary value, or negative case) so the fix does not break the case next to the one reported.
 - **Database migrations (`docker/postgres/migrations/`):**
   - Open an issue first if adding a new migration.
-  - Pick the **next free numeric prefix** at the time of work (historical `001`–`003` filenames already contain duplicates, so prefix numbers are not a strict global sequence).
+  - Pick the **next free numeric prefix** at the time of work, checking **open pull requests** as well so two active PRs do not collide on the same prefix (historical `001`–`003` filenames already contain duplicates, so prefix numbers are not a strict global sequence).
   - Write migrations to be **idempotent and self-guarded** (re-running on an already-migrated database must be a no-op, and updates must verify preconditions rather than assuming row state).
   - Keep `docker/postgres/init.sql` in sync when changing schema or seeded rows.
 - **Code style:**
@@ -92,15 +93,21 @@ npx @modelcontextprotocol/inspector node dist/index.js
 
 ## Commits and Pull Requests
 
+- **Workflow:** fork the repository, create a feature/fix branch from `main`, run the checks above, and open a pull request against `main`.
 - **Write in English** using **Conventional Commits**: `<type>(<scope>): <description>` (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`).
-- Reference related issues and PRs explicitly as `issue #12` or `PR #12` rather than bare `#12`.
-- **Keep PRs focused on one problem.** If an audit finds two unrelated defects (for example, an MCP refusal wording bug and a parser/migration issue), split them into separate PRs.
+- Write explicit references (`issue #12`, `PR #12`) rather than bare `#12`, so commit history remains unambiguous outside GitHub's UI.
+- **Keep each pull request focused on a single problem.** Split unrelated changes into separate PRs so each can be reviewed and merged independently.
 - **No private data** in code, tests, fixtures, or commit messages (no credentials, tokens, real personal paths, or live `.env` values).
 - **No DCO sign-off is required** at this stage.
 
 ## AI-Assisted Development
 
 If you use AI coding assistants, see [docs/AI_WORKFLOW.md](docs/AI_WORKFLOW.md). Every claim in a PR description (test counts, official legal citations, database row checks) must be verified directly rather than inferred.
+
+## Questions?
+
+- Check existing [issues](https://github.com/mikhashev/law7/issues) and [docs/](docs/).
+- Open a new [issue](https://github.com/mikhashev/law7/issues/new/choose) if anything is unclear or you want to discuss an approach before writing code.
 
 ## Code of Conduct & License
 

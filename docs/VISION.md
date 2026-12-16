@@ -78,7 +78,7 @@ Any node can independently download the original from the specified URL and veri
 ### 5. Local Cache and AI Integration
 
 **Local Storage**:
-- PostgreSQL / SQLite / vector DB on user's device (Redis was removed on 2026-09-14)
+- SQLite / vector DB on user's device
 
 **AI Integration**:
 - RAG approach: AI reads current text + diff + context

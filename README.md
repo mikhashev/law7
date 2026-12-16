@@ -216,7 +216,6 @@ See [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) for complete data pipeline do
 ## Quick Start (Development)
 
 > **Note**: Default ports are PostgreSQL **5433**, Qdrant **6333** (to avoid conflicts with other projects).
-> Redis was removed 2026-09-14; add back when a cache is actually implemented.
 
 ### Option A: Restore from Backup (Recommended - ~5 minutes)
 
