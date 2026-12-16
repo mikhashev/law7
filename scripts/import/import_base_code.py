@@ -311,8 +311,8 @@ KNOWN_ARTICLE_RANGES = {
     'NK_RF_2': (143, 432),
     'KoAP_RF': (1, 890),
     'SK_RF': (1, 170),
-    'ZhK_RF': (1, 165),
-    'ZK_RF': (1, 85),
+    'ZhK_RF': (1, 202),
+    'ZK_RF': (1, 107),
     'APK_RF': (1, 418),
     'GPK_RF': (1, 494),
     'UPK_RF': (1, 553),
@@ -321,7 +321,7 @@ KNOWN_ARTICLE_RANGES = {
     'UIK_RF': (1, 200),
     'VZK_RF': (1, 150),
     'VDK_RF': (1, 100),
-    'LK_RF': (1, 120),
+    'LK_RF': (1, 123),
     'KAS_RF': (1, 350),
 }
 
@@ -783,6 +783,19 @@ def _generate_dot_candidates(article_number: str) -> List[str]:
     return candidates
 
 
+def _integer_fits_between(number: int, previous: Optional[str], following: Optional[str]) -> bool:
+    """Check a whole article against its neighbours, including nested insertions."""
+    pattern = r"(\d+)((?:[.-]\d+)*)"
+    before = re.fullmatch(pattern, previous or "")
+    after = re.fullmatch(pattern, following or "")
+    if not before or not after:
+        return False
+
+    # All insertions under N follow article N and precede article N + 1.
+    upper = int(after[1])
+    return int(before[1]) < number and (number < upper or (number == upper and bool(after[2])))
+
+
 def try_consultant_reference_correction(
     article_number: str,
     code_id: str,
@@ -823,6 +836,9 @@ def try_consultant_reference_correction(
     if not article_number.isdigit():
         return None, warnings
 
+    if _integer_fits_between(int(article_number), prev_article, next_article):
+        return None, warnings
+
     # Fetch consultant articles if not provided
     if consultant_articles is None:
         # Check module-level cache first
@@ -841,25 +857,10 @@ def try_consultant_reference_correction(
                 return None, warnings
             logger.info(f"Cached {len(consultant_articles)} consultant articles for {code_id}")
 
-    # CRITICAL FIX: Check if original article fits in sequence before correcting
-    # If article_number fits between prev and next, it's already correct!
-    # Example: "231" with prev=230, next=232 is article 231, NOT 23.1
-    if prev_article and next_article:
-        try:
-            original_parsed = _article_parser.parse(article_number)
-            prev_parsed = _article_parser.parse(prev_article)
-            next_parsed = _article_parser.parse(next_article)
-            # If original fits in sequence, skip correction
-            if prev_parsed < original_parsed < next_parsed:
-                logger.debug(
-                    f"[{code_id}] Article '{article_number}' fits in sequence "
-                    f"({prev_article} < {article_number} < {next_article}), "
-                    f"skipping consultant correction"
-                )
-                return None, warnings
-        except ValueError:
-            # If parsing fails, continue to consultant correction
-            pass
+    # The contents can list both 121 and 12.1. An exact match supports the printed
+    # number when the preceding context check could not identify a missing dot.
+    if article_number in consultant_articles:
+        return article_number, warnings
 
     # Generate all possible dot-notation candidates
     candidates = _generate_dot_candidates(article_number)
@@ -879,22 +880,9 @@ def try_consultant_reference_correction(
         )
         return corrected, warnings
 
-    # If multiple matches, prefer the one with MORE dots (proper sub-article format)
-    # Example: prefer "23.1" (1 dot) over "231" (0 dots)
-    # The original dotless format should only be used as fallback
+    # When only dotted candidates match, retain the most specific insertion.
     if len(matching_candidates) > 1:
-        # Separate into corrected (with dots) and original (without dots)
-        with_dots = [c for c in matching_candidates if '.' in c]
-
-        # If we have corrected versions with dots, prefer those
-        # Sort by MORE dots first (more specific sub-article format)
-        if with_dots:
-            with_dots.sort(key=lambda x: x.count('.'), reverse=True)
-            corrected = with_dots[0]
-        else:
-            # Only have dotless versions, use first
-            corrected = matching_candidates[0]
-
+        corrected = max(matching_candidates, key=lambda candidate: candidate.count('.'))
         warnings.append(
             f"Consultant-corrected: '{article_number}' -> '{corrected}' "
             f"(multiple matches, chose {len(matching_candidates)} options)"
@@ -940,16 +928,11 @@ def try_range_correction(
     if '.' in article_number:
         return article_number, warnings
 
-    # Step 2: Check if it's a pure number within valid range (no correction needed)
-    # This prevents converting valid sequential articles like 11, 12, 71 to 1.1, 1.2, 7.1
-    # Use strict max_article range to catch sub-articles with deleted parent articles
-    # Example: 1061 should become 106.1 (article 106 was deleted, but 106.1 remains)
+    # An in-sequence whole article remains valid when a code outgrows its known range.
     if article_number.isdigit():
         num = int(article_number)
-        if min_article <= num <= max_article:
+        if min_article <= num <= max_article or _integer_fits_between(num, prev_article, next_article):
             return article_number, warnings
-        # If num exceeds max_article, it's likely a malformed sub-article
-        # Fall through to candidate generation for dot insertion correction
 
     # Step 2.5: For hyphenated articles, check if base part should be corrected first
     # If the base would be corrected (e.g., "1237" → "123.7"), apply same correction to hyphenated

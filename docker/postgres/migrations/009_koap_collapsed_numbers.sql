@@ -50,17 +50,22 @@ WITH corrections(id, old_number, new_number, title_md5, body_md5, repealed) AS (
 )
 UPDATE code_article_versions AS v
 SET article_number = c.new_number,
-    article_title = CASE WHEN c.repealed THEN 'Статья ' || c.new_number || '.'
+    article_title = CASE WHEN c.repealed THEN 'Статья ' || c.new_number || '. Утратила силу.'
                          ELSE 'Статья ' || c.new_number ||
                               substr(v.article_title, length('Статья ' || c.old_number) + 1)
                     END,
     is_repealed = c.repealed
 FROM corrections AS c
-WHERE v.id = c.id AND v.code_id = 'KoAP_RF' AND v.article_number = c.old_number
+WHERE v.id = c.id AND v.code_id = 'KoAP_RF'
   AND v.source = 'kremlin.ru' AND v.version_date = DATE '2001-12-30'
   AND v.amendment_eo_number = '195-ФЗ' AND v.amendment_date = DATE '2001-12-30'
-  AND v.is_current AND NOT v.is_repealed AND v.repealed_date IS NULL
-  AND md5(v.article_title) = c.title_md5 AND md5(v.article_text) = c.body_md5
+  AND v.is_current AND v.repealed_date IS NULL AND md5(v.article_text) = c.body_md5
+  AND (
+    (v.article_number = c.old_number AND NOT v.is_repealed AND md5(v.article_title) = c.title_md5)
+    -- An earlier run of this migration wrote a number-only heading for repealed rows.
+    OR (c.repealed AND v.is_repealed AND v.article_number = c.new_number
+        AND v.article_title = 'Статья ' || c.new_number || '.')
+  )
   AND NOT EXISTS (
     SELECT 1 FROM code_article_versions AS other
     WHERE other.code_id = v.code_id

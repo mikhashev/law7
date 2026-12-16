@@ -63,7 +63,7 @@ def constitution_articles(path, selector):
 def verify_pdf(path, names):
     checked = 0
     for name in names:
-        data = json.loads((FIXTURES / "article_audit" / name).read_text())
+        data = json.loads((FIXTURES / "article_audit" / name).read_text(encoding="utf-8"))
         source = next(iter(data["sources"].values()))
         articles = pdf_articles(path, source["sha256"])
         for case in data["cases"]:
@@ -108,9 +108,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     total = verify_pdf(args.civil, ["civil.json", "civil-history.json"])
     total += verify_pdf(args.labor, ["labor.json", "labor-history.json"])
-    controls = json.loads((FIXTURES / "article_audit/constitution.json").read_text())["cases"]
+    controls = json.loads((FIXTURES / "article_audit/constitution.json").read_text(encoding="utf-8"))["cases"]
     total += verify_constitution(args.constitution_2020, controls, "h3")
-    pairs = json.loads((FIXTURES / "constitution_editions.json").read_text())
+    pairs = json.loads((FIXTURES / "constitution_editions.json").read_text(encoding="utf-8"))
     for source_id, source in pairs["sources"].items():
         older = source["historical_probe_date"].startswith("2009-")
         controls = [dict(version, article=case["article"]) for case in pairs["cases"]

@@ -71,6 +71,7 @@ describe.runIf(process.env.LAW7_TEST_PUBLIC_BACKUP === '1')('KoAP articles with 
   ] as const)('identifies the repeal of article %s by %s', async (number, act, _page) => {
     const response = await lookup(number);
     expect(response).toContain(`# Article ${number}\n`);
+    expect(response).toContain(`## Статья ${number}. Утратила силу.\n`);
     expect(response).toContain('[REPEALED]');
     expect(compact(response)).toContain(act);
   });

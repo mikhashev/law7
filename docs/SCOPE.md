@@ -62,6 +62,8 @@ npx @modelcontextprotocol/inspector --cli node dist/index.js --method tools/call
 docker exec law7-postgres psql -U law7 -d law7 -c "SELECT count(*) FROM amendment_applications;"
 ```
 
+Update the left column from the output. Do not update it from memory.
+
 The hash above identifies the distributed backup archive. Restoring it does not apply the SQL files under `docker/postgres/migrations/`. Keep an unmodified restore to reproduce the original scope figures. For the audited article corrections, run the following on a separate restored database. Set `LAW7_AUDIT_DATABASE_URL` to its connection URL. These scripts preserve the recorded dates of imports. The resulting database contains corrections beyond the archived snapshot.
 
 ```sh
@@ -71,5 +73,3 @@ done
 ```
 
 See the [article and edition audit](../scripts/tools/article-audit.md) for the questions, dated legal sources and expected outcomes.
-
-Update the left column from the output. Do not update it from memory.
