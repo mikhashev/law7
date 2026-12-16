@@ -218,6 +218,19 @@ export async function getAmendmentApplications(
   return query<AmendmentApplication>(text, params);
 }
 
+/** Applied acts with an explicit link to this article, including older logs
+ * that populate only the operation-specific article lists. */
+export async function getAppliedArticleActNumbers(codeId: string, articleNumber: string): Promise<Set<string>> {
+  const rows = await query<{ amendment_eo_number: string }>(
+    `SELECT DISTINCT amendment_eo_number FROM amendment_applications
+     WHERE code_id = $1 AND status = 'applied'
+       AND ($2 = ANY(articles_affected) OR $2 = ANY(articles_added)
+         OR $2 = ANY(articles_modified) OR $2 = ANY(articles_repealed))`,
+    [codeId, articleNumber]
+  );
+  return new Set(rows.map(row => row.amendment_eo_number));
+}
+
 /**
  * Count amendment applications recorded for a code.
  *

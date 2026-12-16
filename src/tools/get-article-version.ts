@@ -5,12 +5,12 @@
 
 import { z } from 'zod';
 import { articleNumber } from './schema-utils.js';
+import { formatIsoDate, hasAppliedAct, type CodeArticleVersion, type AmendmentChain } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   getCurrentArticleVersion,
-  getArticleVersionOnDate,
   getAmendmentChain,
-  getAmendmentApplicationCount,
+  getAppliedArticleActNumbers,
   getCodeArticleCount,
   getCodeStructure,
   getCorpusSnapshotDate,
@@ -27,14 +27,39 @@ export const GetArticleVersionInputSchema = z.object({
 export type GetArticleVersionInput = z.infer<typeof GetArticleVersionInputSchema>;
 
 /**
+ * Some base imports kept only the publisher's amendment notes. Match complete
+ * notes with an act citation so a provision containing one is still returned.
+ */
+function formatArticleBody(text: string | null, repealed: boolean, imported: boolean): string[] {
+  const stored = text ?? '';
+  const body = stored.trim();
+  const normalized = body.replace(/\s+/gu, ' ');
+  const note = /\((?:(?:Наименование в редакции|Статья в редакции|В редакции) Федерального закона|Дополнение стать[её]й [-–—] Федеральный закон|(?:Статья (?:утратила силу|исключена)|Утратила силу) [-–—] (?:Федеральный закон|Таможенный кодекс Российской Федерации)) от \d{2}\.\d{2}\.\d{4} № ?\d+-ФЗ\)/gu;
+  if (normalized.replace(note, '').trim()) {
+    return [imported ? '## Stored article text' : '## Full Text', stored];
+  }
+
+  if (repealed || /\((?:Статья (?:утратила силу|исключена)|Утратила силу) /u.test(normalized)) {
+    return ['## Repeal notice', body || 'The stored record flags this article as repealed.'];
+  }
+
+  const result = ['## Article text unavailable', '- **text_available**: false'];
+  if (body) result.push('', '### Stored editorial notes', body);
+  return result;
+}
+
+/**
  * Format an article for output
  */
 function formatArticle(
-  article: any,
+  article: CodeArticleVersion,
   codeId: string,
-  amendmentChain?: any
+  appliedActs: ReadonlySet<string>,
+  amendmentChain?: AmendmentChain
 ): string {
   const parts: string[] = [];
+
+  const imported = !hasAppliedAct(article, appliedActs);
 
   // Header
   parts.push(`# Article ${article.article_number}`);
@@ -47,6 +72,8 @@ function formatArticle(
     if (article.repealed_date) {
       badges.push(`repealed on ${formatDate(article.repealed_date)}`);
     }
+  } else if (imported) {
+    badges.push('[IMPORTED TEXT]');
   } else if (article.is_current) {
     badges.push('[CURRENT]');
   } else {
@@ -68,16 +95,24 @@ function formatArticle(
   parts.push('## Metadata');
   parts.push(`- **Code ID**: ${codeId}`);
   parts.push(`- **Article Number**: ${article.article_number}`);
-  parts.push(`- **Version Date**: ${formatDate(article.version_date)}`);
-  parts.push(`- **Status**: ${article.is_current ? 'Current' : 'Historical'}`);
+  if (imported) {
+    if (article.source) parts.push(`- **Import source**: ${article.source}`);
+    parts.push(`- **Stored record date**: ${formatIsoDate(article.version_date)}`);
+    parts.push('- Effective date of this wording: unverified');
+    parts.push('- Completeness of imported text: unverified');
+  } else {
+    parts.push(`- **Version Date**: ${formatDate(article.version_date)}`);
+    parts.push(`- **Status**: ${article.is_current ? 'Current' : 'Historical'}`);
+  }
 
   if (article.is_repealed) {
     parts.push(`- **Repealed**: Yes${article.repealed_date ? ` (${formatDate(article.repealed_date)})` : ''}`);
   }
 
   if (article.amendment_eo_number) {
-    parts.push(`- **Source Amendment**: ${article.amendment_eo_number}`);
-    if (article.amendment_date) {
+    const label = imported ? 'Recorded act number' : 'Source Amendment';
+    parts.push(`- **${label}**: ${article.amendment_eo_number}`);
+    if (article.amendment_date && !imported) {
       parts.push(`- **Amendment Date**: ${formatDate(article.amendment_date)}`);
     }
   }
@@ -88,26 +123,30 @@ function formatArticle(
 
   parts.push('');
 
-  // Full text
-  parts.push('## Full Text');
-  parts.push(article.article_text || 'No text available.');
+  parts.push(...formatArticleBody(article.article_text, article.is_repealed, imported));
   parts.push('');
 
   // Amendment chain
   if (amendmentChain) {
-    parts.push('## Amendment History');
+    const hasHistory = amendmentChain.versions.some(version => hasAppliedAct(version, appliedActs));
+    parts.push(hasHistory ? '## Amendment History' : '## Stored article records');
+    if (!hasHistory) parts.push('- **history_available**: false');
     parts.push('');
     parts.push(`This article has ${amendmentChain.versions.length} version(s) in the database.`);
     parts.push('');
 
     for (const version of amendmentChain.versions) {
-      const isCurrent = version.is_current ? ' [CURRENT]' : '';
-      const date = formatDate(version.version_date);
-
-      parts.push(`### ${date}${isCurrent}`);
+      const importedVersion = !hasAppliedAct(version, appliedActs);
+      if (importedVersion) {
+        parts.push('### [IMPORTED TEXT]', `- **Stored record date**: ${formatIsoDate(version.version_date)}`);
+      } else {
+        const isCurrent = version.is_current ? ' [CURRENT]' : '';
+        parts.push(`### ${formatDate(version.version_date)}${isCurrent}`);
+      }
 
       if (version.amendment_eo_number) {
-        parts.push(`- **Amendment**: ${version.amendment_eo_number}`);
+        const label = importedVersion ? 'Recorded act number' : 'Amendment';
+        parts.push(`- **${label}**: ${version.amendment_eo_number}`);
       }
 
       if (version.is_repealed) {
@@ -134,22 +173,6 @@ function formatDate(date: Date | string | null): string {
   if (!date) return 'N/A';
   const d = typeof date === 'string' ? new Date(date) : date;
   return d.toLocaleDateString('ru-RU');
-}
-
-/**
- * Format date as ISO (YYYY-MM-DD) for machine-readable fields.
- *
- * Uses LOCAL calendar fields, not `toISOString()`: node-postgres parses a
- * PostgreSQL `date` into a Date at local midnight, so `toISOString()` would shift
- * the calendar day backwards for every positive UTC offset.
- */
-function formatIsoDate(date: Date | string | null): string {
-  if (!date) return 'N/A';
-  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
-  const d = typeof date === 'string' ? new Date(date) : date;
-  if (isNaN(d.getTime())) return 'N/A';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 /**
@@ -210,8 +233,7 @@ function formatNoHistoricalVersion(params: {
   parts.push('');
   parts.push(
     `**REFUSED**: law7 cannot tell you what ${codeId} Article ${articleNumber} said on ${asOfDate}. ` +
-      'No article text is returned below - returning the text we hold would misrepresent ' +
-      "today's wording as the wording in force on the requested date."
+      'The stored records do not establish the wording in force on the requested date.'
   );
   parts.push('');
   parts.push('- **history_available**: false');
@@ -220,11 +242,11 @@ function formatNoHistoricalVersion(params: {
   parts.push(`- **requested_date**: ${asOfDate}`);
   parts.push(`- **versions_held**: ${versionCount}`);
   parts.push(
-    `- **oldest_version_date**: ${formatIsoDate(oldestVersionDate)} (${formatDate(oldestVersionDate)})`
+    `- **oldest_stored_record_date**: ${formatIsoDate(oldestVersionDate)}`
   );
   if (versionCount > 1) {
     parts.push(
-      `- **newest_version_date**: ${formatIsoDate(newestVersionDate)} (${formatDate(newestVersionDate)})`
+      `- **newest_stored_record_date**: ${formatIsoDate(newestVersionDate)}`
     );
   }
   parts.push(`- **amendments_applied**: ${amendmentsApplied}`);
@@ -252,32 +274,25 @@ function formatNoHistoricalVersion(params: {
   }
   if (!dateCovered) {
     parts.push(
-      `- The requested date ${asOfDate} is EARLIER than the oldest version law7 holds ` +
-        `(${formatIsoDate(oldestVersionDate)}). Nothing in the database describes this article at that date.`
+      `- The requested date ${asOfDate} precedes the earliest stored record date ` +
+        `(${formatIsoDate(oldestVersionDate)}). The record date alone does not establish the wording in force.`
     );
   }
-  if (versionCount <= 1 && amendmentsApplied === 0) {
+  if (amendmentsApplied === 0) {
     parts.push(
-      `- History has NOT been generated for ${codeId}: the database holds ${versionCount} version ` +
-        `of this article and ${amendmentsApplied} applied amendments (no rows in ` +
-        '`amendment_applications` for this code). There is no version history to query.'
+      `- History has NOT been generated for ${codeId} Article ${articleNumber}: none of its stored records ` +
+        'is linked to an applied amendment for this article.'
     );
-  } else if (amendmentsApplied === 0) {
-    parts.push(
-      `- ${codeId} has 0 applied amendments recorded in \`amendment_applications\`, so the stored versions are ` +
-        'import snapshots, not a reconstructed amendment history.'
-    );
+  } else if (dateCovered) {
+    parts.push('- The record for the requested date has no verified link to an applied amendment.');
   }
   parts.push('');
 
   parts.push('### What you can do instead');
   parts.push('');
   parts.push(
-    '- Call this tool WITHOUT \`as_of_date\` to get the single version law7 actually holds ' +
-      `(dated ${formatIsoDate(oldestVersionDate)}).`
-  );
-  parts.push(
-    '- Treat that result as the text as imported, valid only for the date stamped on it - not as a historical version.'
+    '- Omit as_of_date to inspect the stored text. The base importer copies the code date ' +
+      'onto each article. The effective date of its wording requires separate evidence.'
   );
   parts.push('- For a genuine historical wording, consult the official source (pravo.gov.ru) directly.');
   parts.push('');
@@ -424,8 +439,9 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
   const codeStructure = await getCodeStructure(code_id);
   const codeName = codeStructure?.code?.name ?? null;
 
-  let article;
-  let amendmentChain;
+  let article: CodeArticleVersion | null;
+  let amendmentChain: AmendmentChain | undefined;
+  let appliedActs: Set<string>;
 
   if (as_of_date) {
     // Validate date format
@@ -433,10 +449,6 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
       return `Error: Invalid date format "${as_of_date}". Use YYYY-MM-DD format.`;
     }
 
-    // A historical request may only be answered when we actually hold history.
-    // `code_article_versions` currently stores ONE import snapshot per article and
-    // `amendment_applications` is empty, so silently returning the current text for a
-    // 2015 query would be a plausible-but-wrong answer. Refuse explicitly instead.
     const chain = await getAmendmentChain(code_id, article_number);
     const versions = chain?.versions ?? [];
 
@@ -447,12 +459,13 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
     // getAmendmentChain returns versions ordered by version_date ASC
     const oldestVersion = versions[0];
     const newestVersion = versions[versions.length - 1];
-    const amendmentsApplied = await getAmendmentApplicationCount(code_id);
+    appliedActs = await getAppliedArticleActNumbers(code_id, article_number);
+    if (include_amendment_chain) amendmentChain = chain;
 
     const dateCovered = dateOnOrBefore(oldestVersion.version_date, as_of_date);
-    const hasRealHistory = versions.length > 1 || amendmentsApplied > 0;
+    const candidate = [...versions].reverse().find(v => dateOnOrBefore(v.version_date, as_of_date));
 
-    if (!dateCovered || !hasRealHistory) {
+    if (!candidate || !hasAppliedAct(candidate, appliedActs)) {
       const corpusSnapshotDate = await getCorpusSnapshotDate();
       return formatNoHistoricalVersion({
         corpusSnapshotDate,
@@ -462,17 +475,13 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
         versionCount: versions.length,
         oldestVersionDate: oldestVersion.version_date,
         newestVersionDate: newestVersion.version_date,
-        amendmentsApplied,
+        amendmentsApplied: appliedActs.size,
         dateCovered,
       });
     }
 
-    // Get historical version
-    article = await getArticleVersionOnDate(code_id, article_number, as_of_date);
-
-    if (!article) {
-      return formatArticleLookupFailure(code_id, codeName, article_number, as_of_date);
-    }
+    // Use the very row whose link to an applied amendment was verified.
+    article = candidate;
   } else {
     // Get current version
     article = await getCurrentArticleVersion(code_id, article_number);
@@ -482,17 +491,18 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
       const chain = await getAmendmentChain(code_id, article_number);
       if (chain.versions.length > 0) {
         return `Article ${article_number} exists but has no current version. ` +
-               `It may be repealed. Use --as-of-date to query historical versions.\n\n` +
-               `Available versions: ${chain.versions.length}\n` +
-               `Date range: ${formatDate(chain.versions[0].version_date)} - ` +
-               `${formatDate(chain.versions[chain.versions.length - 1].version_date)}`;
+               `It may be repealed. Use trace-amendment-history to inspect the stored records.\n\n` +
+               `Stored records: ${chain.versions.length}\n` +
+               `Stored record dates: ${formatIsoDate(chain.versions[0].version_date)} - ` +
+               `${formatIsoDate(chain.versions[chain.versions.length - 1].version_date)}`;
       }
       return formatArticleLookupFailure(code_id, codeName, article_number);
     }
+    appliedActs = await getAppliedArticleActNumbers(code_id, article_number);
   }
 
   // Get amendment chain if requested
-  if (include_amendment_chain) {
+  if (include_amendment_chain && !amendmentChain) {
     amendmentChain = await getAmendmentChain(code_id, article_number);
   }
 
@@ -503,7 +513,7 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
     output += `# ${codeStructure.code.name} (${codeStructure.code.short_name || codeStructure.code.code})\n\n`;
   }
 
-  output += formatArticle(article, code_id, amendmentChain);
+  output += formatArticle(article, code_id, appliedActs, amendmentChain);
 
   return output;
 }
@@ -523,15 +533,14 @@ export const getArticleVersionTool: Tool = {
 ❌ DO NOT use for general document searches (federal laws, decrees, resolutions)
    → Use query-laws instead for individual legal acts
 
-This tool returns the full text of an article from consolidated codes, including:
-- Article title and full text
-- Current/historical status
-- Amendment information (optional)
+This tool returns the stored article title, text, status and optional amendment information.
+An imported record may contain only part of an article. When only a recognized editorial
+note was stored, the response identifies the available note or repeal notice.
 
 ⚠️ HISTORICAL QUERIES ARE NOT SUPPORTED FOR MOST CODES.
-law7 currently stores ONE imported snapshot per article and has applied ZERO amendments
+The public backup stores imported article records and has applied ZERO amendments
 (\`amendment_applications\` is empty). When \`as_of_date\` is supplied and no real history
-exists for the code - or the date precedes the oldest snapshot we hold - this tool
+exists for the article - or the date precedes its earliest stored record - this tool
 REFUSES with a \`## No historical version available\` block (\`history_available: false\`)
 and returns NO article text. It will never label the current text as the text in force
 on a past date. When \`as_of_date\` is later than law7's corpus snapshot (max

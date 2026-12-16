@@ -37,8 +37,9 @@ export interface CodeArticleVersion {
   id: string;
   code_id: string; // 'GK_RF', 'TK_RF', etc.
   article_number: string; // '123', '124', etc.
-  version_date: Date; // Effective date of this version
-  article_text: string; // Full article text
+  version_date: Date; // Base imports use the founding act date
+  source?: string | null; // Import origin when recorded
+  article_text: string; // Stored article text
   article_title: string | null; // Article title/heading
 
   // Amendment that created this version
@@ -54,6 +55,28 @@ export interface CodeArticleVersion {
   text_hash: string | null; // Hash of article text for comparison
 
   created_at: Date;
+}
+
+/** A source identifies a publisher. Only an applied act for this article
+ * establishes that its stored version was produced by consolidation. */
+export function hasAppliedAct(version: CodeArticleVersion, appliedActs: ReadonlySet<string>): boolean {
+  return version.amendment_eo_number !== null && appliedActs.has(version.amendment_eo_number);
+}
+
+/**
+ * Format date as ISO (YYYY-MM-DD) for machine-readable fields.
+ *
+ * Uses LOCAL calendar fields, not `toISOString()`: node-postgres parses a
+ * PostgreSQL `date` into a Date at local midnight, so `toISOString()` would shift
+ * the calendar day backwards for every positive UTC offset.
+ */
+export function formatIsoDate(date: Date | string | null): string {
+  if (!date) return 'N/A';
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (isNaN(d.getTime())) return 'N/A';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 /**

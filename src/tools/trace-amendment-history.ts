@@ -6,10 +6,11 @@
 import { z } from 'zod';
 import { articleNumber } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { formatIsoDate, hasAppliedAct, type AmendmentChain, type CodeArticleVersion } from '../models/ConsolidatedCode.js';
 import {
   getAmendmentChain,
   getAmendmentApplications,
-  getAmendmentApplicationCount,
+  getAppliedArticleActNumbers,
   getCodeArticleCount,
   getCodeStructure,
 } from '../db/consolidation_queries.js';
@@ -33,98 +34,63 @@ function formatDate(date: Date | string | null): string {
   return d.toLocaleDateString('ru-RU');
 }
 
-/**
- * Format article amendment chain
- */
-function formatArticleAmendmentChain(
-  chain: any,
-  includeDetails: boolean,
-  amendmentsApplied: number
-): string {
+function previewText(text: string): string {
+  return text.length > 300 ? text.slice(0, 300) + '...' : text;
+}
+
+/** Quote the whole addition line so a subsequent revision or repeal stays attached. */
+function storedDetails(version: CodeArticleVersion, includeDetails: boolean): string[] {
   const parts: string[] = [];
+  if (version.article_title) parts.push(`- **Title**: ${version.article_title}`);
+  if (version.is_repealed) {
+    parts.push(`- **Repealed**: Yes${version.repealed_date ? ` (${formatDate(version.repealed_date)})` : ''}`);
+  }
+  if (!includeDetails || !version.article_text) return parts;
 
-  parts.push(`# Amendment History: Article ${chain.article_number}`);
-  parts.push('');
-  parts.push(`**Code ID**: ${chain.code_id}`);
+  const preview = previewText(version.article_text);
+  parts.push('', '**Text**:', preview);
+  const addition = /^\(Дополнение стать[её]й\s*[-–—]\s*Федеральный\s+закон\s+от\s+\d{2}\.\d{2}\.\d{4}\s*№\s*\d+-ФЗ\)(?:\s*\((?:В редакции|Утратила силу)\s+[^()]+\))*$/u;
+  for (const line of new Set(version.article_text.split(/\r?\n/u).map(line => line.trim()))) {
+    if (addition.test(line) && !preview.includes(line)) parts.push('', `**Source note from the stored text**: ${line}`);
+  }
+  return parts;
+}
 
-  // A single stored snapshot with no applied amendments is NOT a version history.
-  // Printing "Total Versions: 1" invites the reader to believe the article was
-  // never amended; say plainly that history was never generated instead.
-  const hasRealHistory = chain.versions.length > 1 || amendmentsApplied > 0;
-  if (!hasRealHistory) {
-    parts.push('**history_available**: false');
-    parts.push('');
-    parts.push(
-      `**${chain.versions.length} version, ${amendmentsApplied} amendments applied - history not generated.**`
-    );
-    parts.push('');
-    parts.push(
-      'law7 holds a single imported snapshot of this article and has applied no amendments ' +
-        '(no rows in `amendment_applications` for this code). This is NOT evidence that the ' +
-        'article was never amended - it means the amendment history has never been built. ' +
-        'Do not present the snapshot below as a complete version history.'
-    );
-    parts.push('');
+function formatArticleAmendmentChain(
+  chain: AmendmentChain,
+  includeDetails: boolean,
+  appliedActs: ReadonlySet<string>
+): string {
+  const parts = [`# Amendment History: Article ${chain.article_number}`, '', `**Code ID**: ${chain.code_id}`];
+  const hasHistory = chain.versions.some(v => hasAppliedAct(v, appliedActs));
+  if (hasHistory) {
+    parts.push(`**Total Versions**: ${chain.versions.length}`, `**Amendments Applied**: ${appliedActs.size}`, '');
+    if (chain.current_version && hasAppliedAct(chain.current_version, appliedActs)) {
+      parts.push(`**Current Version**: ${formatDate(chain.current_version.version_date)}`);
+    } else if (!chain.current_version) {
+      parts.push('**Current Version**: None (article may be repealed)');
+    }
+    parts.push('', '## Version History');
   } else {
-    parts.push(`**Total Versions**: ${chain.versions.length}`);
-    parts.push(`**Amendments Applied**: ${amendmentsApplied}`);
-    parts.push('');
+    parts.push('**history_available**: false', '',
+      `**${chain.versions.length} version${chain.versions.length === 1 ? '' : 's'}, ${appliedActs.size} amendments applied - history not generated.**`,
+      'The stored records do not establish when this wording took effect.', '', '## Stored article records');
   }
 
-  if (chain.current_version) {
-    parts.push(`**Current Version**: ${formatDate(chain.current_version.version_date)}`);
-  } else {
-    parts.push(`**Current Version**: None (article may be repealed)`);
+  const newestFirst = [...chain.versions].sort((a, b) => +new Date(b.version_date) - +new Date(a.version_date));
+  for (const version of newestFirst) {
+    if (hasAppliedAct(version, appliedActs)) {
+      const status = version.is_current ? ' [CURRENT]' : '';
+      parts.push('', `### ${formatDate(version.version_date)}${status}${version.is_repealed ? ' [REPEALED]' : ''}`, '',
+        `- **Amendment**: ${version.amendment_eo_number}`,
+        `- **Status**: ${version.is_current ? 'Current' : 'Historical'}`);
+      if (version.amendment_date) parts.push(`- **Amendment Date**: ${formatDate(version.amendment_date)}`);
+    } else {
+      parts.push('', '### [IMPORTED TEXT]', `- **Stored record date**: ${formatIsoDate(version.version_date)}`,
+        '- Effective date of this wording: unverified');
+    }
+    parts.push(...storedDetails(version, includeDetails));
   }
-
-  parts.push('');
-  parts.push(hasRealHistory ? '## Version History' : '## Stored Snapshot (not a version history)');
-  parts.push('');
-
-  // Show versions in reverse chronological order
-  const sortedVersions = [...chain.versions].sort((a, b) =>
-    new Date(b.version_date).getTime() - new Date(a.version_date).getTime()
-  );
-
-  for (const version of sortedVersions) {
-    const isCurrent = version.is_current ? ' [CURRENT]' : '';
-    const isRepealed = version.is_repealed ? ' [REPEALED]' : '';
-
-    parts.push(`### ${formatDate(version.version_date)}${isCurrent}${isRepealed}`);
-    parts.push('');
-
-    if (version.amendment_eo_number) {
-      parts.push(`- **Amendment**: ${version.amendment_eo_number}`);
-      if (version.amendment_date) {
-        parts.push(`- **Amendment Date**: ${formatDate(version.amendment_date)}`);
-      }
-    }
-
-    if (version.article_title) {
-      parts.push(`- **Title**: ${version.article_title}`);
-    }
-
-    parts.push(`- **Status**: ${version.is_current ? 'Current' : 'Historical'}`);
-
-    if (version.is_repealed) {
-      parts.push(`- **Repealed**: Yes${version.repealed_date ? ` (${formatDate(version.repealed_date)})` : ''}`);
-    }
-
-    // Show text diff if details requested
-    if (includeDetails && version.article_text) {
-      parts.push('');
-      parts.push('**Text**:');
-      const preview = version.article_text.substring(0, 300);
-      if (version.article_text.length > 300) {
-        parts.push(preview + '...');
-      } else {
-        parts.push(preview);
-      }
-    }
-
-    parts.push('');
-  }
-
   return parts.join('\n');
 }
 
@@ -284,9 +250,9 @@ export async function executeTraceAmendmentHistory(input: TraceAmendmentHistoryI
       ].join('\n');
     }
 
-    const amendmentsApplied = await getAmendmentApplicationCount(code_id);
+    const appliedActs = await getAppliedArticleActNumbers(code_id, article_number);
 
-    return formatArticleAmendmentChain(chain, include_details, amendmentsApplied);
+    return formatArticleAmendmentChain(chain, include_details, appliedActs);
   } else {
     // Get amendment applications for entire code
     const applications = await getAmendmentApplications(code_id);
@@ -333,7 +299,7 @@ export const traceAmendmentHistoryTool: Tool = {
   description: `Track the amendment history for a consolidated legal code or specific article.
 
 ⚠️ NO AMENDMENT HISTORY HAS BEEN GENERATED YET. The \`amendment_applications\` table is
-empty and every article has exactly one stored snapshot, so for every code this tool
+empty in the public backup, so for every code this tool
 currently answers "N versions, 0 amendments applied - history not generated" with
 \`history_available: false\`. An empty result means the history was never built, NOT that
 the code or article was never amended - never report it as the latter.
