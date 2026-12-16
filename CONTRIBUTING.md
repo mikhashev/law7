@@ -79,6 +79,7 @@ docs(readme): update installation instructions
 - **MCP Server:** Test with `npx @modelcontextprotocol/inspector node dist/index.js`
 - **Python:** Run `uv run pytest`
 - **Database:** Ensure PostgreSQL, Qdrant, and Redis are running
+- Replay the [article and edition audit](scripts/tools/article-audit.md) against a local PostgreSQL restore.
 
 ## AI-Assisted Development
 
