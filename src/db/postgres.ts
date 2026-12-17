@@ -153,14 +153,59 @@ export async function getDocumentsByEoNumbers(eoNumbers: string[]): Promise<(Doc
 }
 
 /**
- * Internal helper: search with specific tsquery function
+ * A tsquery SQL expression plus the user-text parameters it references.
+ * The expression only ever contains placeholders ($1, $2, ...), never user
+ * text, so user input cannot reach the tsquery parser as syntax.
+ */
+export interface TsQueryPlan {
+  expression: string;
+  params: string[];
+}
+
+/**
+ * Build the OR-fallback tsquery for a search string (issue #116, Option A).
+ *
+ * Each whitespace-separated term becomes its own parameter passed to
+ * plainto_tsquery, and the per-term tsqueries are combined with the tsquery
+ * || operator. Raw user text is therefore never parsed as tsquery syntax,
+ * so operator characters (&, |, !, parentheses, :, ', <->, *) in a term
+ * cannot raise "syntax error in tsquery" the way the previous
+ * to_tsquery('russian', $1) over terms joined with ' | ' could.
+ *
+ * Terms with no letter or digit (pure punctuation such as "!" or ":") are
+ * dropped: plainto_tsquery would turn them into an empty tsquery, which
+ * contributes nothing to an OR. If no term survives, returns null and the
+ * caller must return an empty result without issuing a second query.
+ */
+export function buildOrTsQuery(searchText: string): TsQueryPlan | null {
+  const terms = searchText
+    .trim()
+    .split(/\s+/)
+    .filter((t) => /[\p{L}\p{N}]/u.test(t));
+
+  if (terms.length === 0) {
+    return null;
+  }
+
+  return {
+    expression: terms
+      .map((_, i) => `plainto_tsquery('russian', $${i + 1})`)
+      .join(' || '),
+    params: terms,
+  };
+}
+
+/**
+ * Internal helper: search with a tsquery plan. The plan's parameters occupy
+ * $1..$n; the optional country filter and the limit follow them.
  */
 async function searchWithTsQuery(
-  searchText: string,
-  queryFunction: 'plainto_tsquery' | 'to_tsquery',
+  plan: TsQueryPlan,
   limit: number,
   countryId?: number
 ): Promise<(Document & DocumentContent)[]> {
+  const countryPlaceholder = plan.params.length + 1;
+  const limitPlaceholder = plan.params.length + (countryId ? 2 : 1);
   const text = `
     SELECT
       d.*,
@@ -169,18 +214,18 @@ async function searchWithTsQuery(
       dc.pdf_url,
       dc.html_url,
       dc.text_hash,
-      ts_rank(to_tsvector('russian', dc.full_text), ${queryFunction}('russian', $1)) as rank
+      ts_rank(to_tsvector('russian', dc.full_text), (${plan.expression})) as rank
     FROM documents d
     LEFT JOIN document_content dc ON d.id = dc.document_id
-    WHERE to_tsvector('russian', dc.full_text) @@ ${queryFunction}('russian', $1)
-    ${countryId ? 'AND d.country_id = $2' : ''}
+    WHERE to_tsvector('russian', dc.full_text) @@ (${plan.expression})
+    ${countryId ? `AND d.country_id = $${countryPlaceholder}` : ''}
     ORDER BY rank DESC
-    LIMIT $${countryId ? 3 : 2}
+    LIMIT $${limitPlaceholder}
   `;
 
   const params = countryId
-    ? [searchText, countryId, limit]
-    : [searchText, limit];
+    ? [...plan.params, countryId, limit]
+    : [...plan.params, limit];
 
   return query<Document & DocumentContent>(text, params);
 }
@@ -209,18 +254,20 @@ export async function searchDocuments(
   }
 
   // Try exact match first (AND logic via plainto_tsquery)
-  let results = await searchWithTsQuery(searchText, 'plainto_tsquery', limit, effectiveCountryId);
+  let results = await searchWithTsQuery(
+    { expression: `plainto_tsquery('russian', $1)`, params: [searchText] },
+    limit,
+    effectiveCountryId
+  );
 
-  // Fallback to OR if no results found
+  // Fallback to OR if no results found. buildOrTsQuery keeps every term as
+  // a separate plainto_tsquery parameter (issue #116), and returns null for
+  // a punctuation-only query, which then stays an empty result, not an error.
   if (results.length === 0) {
-    const orTerms = searchText
-      .trim()
-      .split(/\s+/)
-      .filter(t => t.length > 0)
-      .join(' | ');
+    const orPlan = buildOrTsQuery(searchText);
 
-    if (orTerms) {
-      results = await searchWithTsQuery(orTerms, 'to_tsquery', limit, effectiveCountryId);
+    if (orPlan) {
+      results = await searchWithTsQuery(orPlan, limit, effectiveCountryId);
     }
   }
 
