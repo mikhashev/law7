@@ -176,12 +176,21 @@ export interface TsQueryPlan {
  * dropped: plainto_tsquery would turn them into an empty tsquery, which
  * contributes nothing to an OR. If no term survives, returns null and the
  * caller must return an empty result without issuing a second query.
+ *
+ * Terms are deduplicated and capped at 64: each term adds a
+ * plainto_tsquery node, and the expression appears twice in the SQL
+ * (ts_rank and WHERE), so an uncapped long query can exhaust the
+ * planner's stack ("stack depth limit exceeded").
  */
 export function buildOrTsQuery(searchText: string): TsQueryPlan | null {
-  const terms = searchText
-    .trim()
-    .split(/\s+/)
-    .filter((t) => /[\p{L}\p{N}]/u.test(t));
+  const terms = [
+    ...new Set(
+      searchText
+        .trim()
+        .split(/\s+/)
+        .filter((t) => /[\p{L}\p{N}]/u.test(t))
+    ),
+  ].slice(0, 64);
 
   if (terms.length === 0) {
     return null;
