@@ -41,6 +41,8 @@ backups/
 
 # Logs
 *.log
+# Runtime state written by the scrapers (e.g. logs/minfin_failed_docs.txt); created on demand
+logs/
 
 # Testing
 .coverage
