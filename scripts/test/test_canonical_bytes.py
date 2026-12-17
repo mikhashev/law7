@@ -35,7 +35,9 @@ def test_rule_identifier_is_pinned():
 def test_fixture_checks_out_byte_for_byte():
     assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == FIXTURE_SHA256, (
         "fixture bytes differ from the committed LF bytes; a clone made before .gitattributes "
-        "keeps CRLF working copies: re-checkout it (git rm -rq --cached . && git reset -q --hard)"
+        "keeps CRLF working copies: re-checkout it on a clean tree (commit or stash first: "
+        "git rm -rq --cached . && git reset -q --hard), or for this one file: "
+        "rm <file> && git checkout -- <file>"
     )
 
 

@@ -55,3 +55,8 @@
 # bytes are known to match what the source served (see docs/SCOPE.md), so they
 # are derived text under the default rule above.
 **/fixtures/official/** -text
+
+# Git hooks are POSIX shell scripts: a CR after the shebang stops them from running,
+# so they keep LF on every checkout, core.autocrlf included.
+scripts/tools/git-hooks/pre-commit text eol=lf
+scripts/tools/git-hooks/commit-msg text eol=lf

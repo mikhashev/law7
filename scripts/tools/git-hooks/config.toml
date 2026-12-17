@@ -1,0 +1,58 @@
+# Project settings for the commit hooks in this directory (checks.py).
+#
+# checks.py holds no project-specific names or values: every one of them is here,
+# so another repository can reuse checks.py, pre-commit and commit-msg with its own
+# copy of this file. Private names never go here (this file is public): they go in
+# the untracked denylist described under [denylist].
+
+[email]
+# Addresses that may appear in tracked files and commit messages, compared
+# case-insensitively: the project contact (SECURITY.md, CODE_OF_CONDUCT.md,
+# pyproject.toml) and the maintainer's Co-authored-by trailer.
+allow = [
+    "legoogmiha@gmail.com",
+    # Dependabot's sign-off, written by GitHub into its own commits.
+    "support@github.com",
+]
+# Domains whose addresses are not a person's mailbox. Reserved names (example.com,
+# example.org, example.net, *.example, *.test, *.invalid, *.localhost) always pass.
+allow_domains = ["users.noreply.github.com"]
+# Local parts that name a role, not a person (e.g. git@host, noreply@vendor).
+allow_local_parts = ["git", "noreply", "no-reply"]
+
+[ip]
+# Public addresses that are not private: well-known public DNS resolvers.
+# Documentation ranges (RFC 5737, RFC 3849) and non-global addresses always pass.
+allow = ["8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9"]
+
+[home]
+# Placeholder user names that may follow a home directory (C:\Users\NAME, /home/NAME).
+allow_names = [
+    "user", "username", "you", "me", "name", "public", "default", "shared",
+    "runner", "ubuntu", "root", "admin",
+]
+
+[paths]
+# Added lines in these files are not checked (fnmatch globs, matched against the
+# repository path and, for a pattern without "/", against the file name).
+# Lock files are generated; official fixtures are stored byte-for-byte as the
+# source published them and may legitimately carry its addresses or names.
+skip = ["*.lock", "package-lock.json", "*/fixtures/official/*", "fixtures/official/*"]
+
+[denylist]
+# Terms no pattern can know (people, places, unrelated local projects), one per
+# line, "#" starts a comment, matched case-insensitively as a substring. A line
+# "person: NAME" adds NAME only to the quoted-person warning of the message check.
+# The file is never tracked: checks.py refuses to read a tracked one.
+# Its path comes from the environment variable named here, else from `default`
+# ("{git_common_dir}" is git's own directory, shared by all worktrees, so the
+# default can never be committed; a relative path is relative to the repository).
+env = "PRIVATE_DENYLIST"
+default = "{git_common_dir}/info/private-denylist"
+
+[message]
+# Conventional Commits types, the list in CONTRIBUTING.md ("Commits and Pull
+# Requests"); a test keeps the two equal.
+types = ["feat", "fix", "docs", "test", "refactor", "perf", "build", "ci", "chore"]
+# A body longer than this (trailers not counted) warns; it does not refuse.
+body_max_lines = 15
