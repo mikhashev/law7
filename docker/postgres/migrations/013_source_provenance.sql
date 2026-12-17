@@ -2,7 +2,7 @@
 -- 013_source_provenance.sql
 --
 -- Provenance schema for the first hop of the provenance chain (issue #103,
--- docs/ROADMAP.md Stage 3 item 2, ADR docs/adr/NNNN-provenance-storage.md).
+-- docs/ROADMAP.md Stage 3 item 2, ADR docs/adr/0001-provenance-storage.md).
 -- Vocabulary: docs/GLOSSARY.md (source artifact, retrieval, signature check,
 -- source hash, derived hash, text hash) and docs/SCOPE.md sections 1.2-1.3
 -- (anchored / available / signed, reproducible, heuristic).

@@ -1,11 +1,11 @@
 ---
-status: proposed  # proposed | accepted | superseded
-date: YYYY-MM-DD  # the date the decision was accepted (kept when it is later superseded)
-deciders:  # the maintainer who accepts it; left empty while proposed
+status: accepted  # proposed | accepted | superseded
+date: 2026-12-17  # the date the decision was accepted (kept when it is later superseded)
+deciders: mikhashev  # the maintainer who accepts it; left empty while proposed
 superseded_by:  # NNNN-short-title.md of the replacing ADR, when superseded
 ---
 
-# NNNN. Store provenance as source artifacts, retrievals and signature checks
+# 0001. Store provenance as source artifacts, retrievals and signature checks
 
 ## Context
 
