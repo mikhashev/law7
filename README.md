@@ -3,7 +3,7 @@
 # Law7 MCP - Verifiable Legal Documents For AI Assistants
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.1-orange)](package.json)
+[![Version](https://img.shields.io/badge/version-0.1.0-orange)](package.json)
 
 > **Current state, roadmap, and vocabulary.** What this repository actually contains today, measured against the live database, is in [docs/SCOPE.md](docs/SCOPE.md); what comes next (and what is out of scope) is in [docs/ROADMAP.md](docs/ROADMAP.md); the words the project uses in a specific sense are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md) and open [Issues](https://github.com/mikhashev/law7/issues) (`good first issue` / `help wanted`). All coverage counts live in [docs/SCOPE.md](docs/SCOPE.md).
 
@@ -137,7 +137,7 @@ See [docs/SCOPE.md](docs/SCOPE.md) for the measured tool count and per-tool data
 
 | Tool | Description |
 |------|-------------|
-| `query-laws` | Keyword search over legal documents (PostgreSQL trigrams; semantic/hybrid search is not implemented in Phase 1) |
+| `query-laws` | Keyword search over legal documents (`document_content.full_text` via PostgreSQL Russian full-text search: `to_tsvector` / `plainto_tsquery`; semantic/hybrid search is not implemented in Phase 1) |
 | `get-law` | Retrieve specific document by `eo_number` |
 | `list-countries` | List supported countries (currently Russia) |
 | `get-statistics` | Get live database statistics, snapshot date, and content coverage |

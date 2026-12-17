@@ -42,6 +42,8 @@ uv run pytest scripts/        # Run pytest directly
 # CI gates (bare `uv run ruff check scripts/` fails against the tracked baseline; use the gate scripts)
 uv run --no-sync python scripts/tools/ci/check_ruff.py
 uv run --no-sync python scripts/tools/ci/check_pytest.py
+
+# Local documentation check (not run by .github/workflows/ci.yml)
 python scripts/tools/check_glossary.py
 ```
 
@@ -146,7 +148,7 @@ See [docs/SCOPE.md](docs/SCOPE.md) for the measured tool count and per-tool data
 
 | Tool | Purpose |
 |------|---------|
-| `query-laws` | Keyword search over individual legal documents (PostgreSQL trigrams; semantic/hybrid search is not implemented in Phase 1) |
+| `query-laws` | Keyword search over individual legal documents (`document_content.full_text` via PostgreSQL Russian full-text search: `to_tsvector` / `plainto_tsquery`; semantic/hybrid search is not implemented in Phase 1) |
 | `get-law` | Retrieve specific document by `eo_number` |
 | `list-countries` | List supported countries (currently Russia) |
 | `get-statistics` | Get live database statistics, snapshot date, and content coverage |
@@ -196,7 +198,7 @@ Each country module implements its own legal model while sharing the verificatio
 The consolidation system (`scripts/consolidation/`) is designed to track historical versions of legal articles:
 - Fetches amendments from `pravo.gov.ru`
 - Parses amendment documents (additions, repeals, modifications)
-- Applies amendments to create historical snapshots
+- Applies amendments to create dated article versions
 - Maintains audit trail in `amendment_applications` table
 - Supports querying article versions at specific dates
 
@@ -251,7 +253,8 @@ Environment variables (see `.env.example` and `docker/.env.example`):
 
 - **TypeScript**: Strict mode enabled; tested with Vitest (`src/test/`)
 - **Python**: Black formatter (line-length 100), Ruff linter; tested with pytest (`scripts/test/`)
-- **CI Gates**: `scripts/tools/ci/` (`check_tsc.py`, `check_vitest.py`, `check_ruff.py`, `check_pytest.py`) + `scripts/tools/check_glossary.py`
+- **CI Gates** (`.github/workflows/ci.yml`): `scripts/tools/ci/` (`check_tsc.py`, `check_vitest.py`, `check_ruff.py`, `check_pytest.py`)
+- **Local Doc Check** (manual): `scripts/tools/check_glossary.py`
 - **Commits**: Conventional Commits format (see [CONTRIBUTING.md](CONTRIBUTING.md))
 
 ## AI-Assisted Development
@@ -293,7 +296,7 @@ uv add package-name
 
 1. **GPU Acceleration**: The optional embeddings pipeline uses CUDA (tested on RTX 3060) and falls back to CPU if unavailable.
 2. **Port Conflicts**: Services use non-default ports (PostgreSQL `5433`, Qdrant `6333`) to avoid conflicts with standard local services.
-3. **Search**: `query-laws` performs keyword search over PostgreSQL trigrams; semantic/hybrid search over Qdrant is not implemented in Phase 1 (see [docs/SCOPE.md](docs/SCOPE.md)).
+3. **Search**: `query-laws` performs keyword search over `document_content.full_text` using PostgreSQL Russian full-text search (`to_tsvector` / `plainto_tsquery`); semantic/hybrid search over Qdrant is not implemented in Phase 1 (see [docs/SCOPE.md](docs/SCOPE.md)).
 4. **Official Sources**: Russian legal data comes from official government portals (`publication.pravo.gov.ru`, `kremlin.ru`, `government.ru`); base code imports use the `CODE_METADATA` fallback order `kremlin → pravo → government`.
 5. **Historical Tracking**: The consolidation engine is designed to maintain per-article version history, but it has not yet been run on real data — `amendment_applications` is empty and every article has a single version (see [docs/SCOPE.md](docs/SCOPE.md)).
 

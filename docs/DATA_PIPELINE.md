@@ -65,21 +65,22 @@ npm start
 - ✅ `get-article-version` - Inspect stored imported article text
 - ✅ `get-statistics` - Live database statistics and snapshot date
 
-**Optional: Federal document metadata for keyword search (`query-laws`):**
+**Optional: Federal document search (`query-laws`):**
 ```bash
 # Step 4: Sync recent federal metadata from pravo.gov.ru
 # Note: --start-date currently has a known pagination bug (see docs/ROADMAP.md Stage 5);
 # prefer --daily for incremental updates until Stage 5 fixes date-range filtering.
 uv run python scripts/sync/initial_sync.py --daily
 
-# Step 5 (optional / experimental in Phase 1): Parse API annotations and build Qdrant vectors
-# Note: query-laws is keyword-only over PostgreSQL trigrams and does not query Qdrant yet.
-# Full corpus run takes ~16–26 hours (see Step 3 below); use --skip-embeddings for metadata text only.
+# Step 5: Populate document_content.full_text (required for query-laws; --skip-embeddings skips Qdrant)
+# Note: query-laws runs PostgreSQL Russian full-text search (to_tsvector / plainto_tsquery)
+# over document_content.full_text and does not query Qdrant in Phase 1.
+# Full corpus run with embeddings takes ~16–26 hours (see Step 3 below).
 uv run python scripts/sync/content_sync.py --skip-embeddings
 ```
 
-After Step 4, you also get:
-- ✅ `query-laws` - Keyword search across synced documents (PostgreSQL trigrams)
+After Steps 4–5 (`--skip-embeddings` is sufficient), you also get:
+- ✅ `query-laws` - Keyword search over synced `document_content.full_text` (PostgreSQL Russian full-text search: `to_tsvector` / `plainto_tsquery`)
 
 ---
 
@@ -217,7 +218,7 @@ uv run python scripts/sync/initial_sync.py --start-date 2022-01-01
 
 Extracts API metadata/annotations (`title`, `name`, `complexName`) into `document_content` and optionally generates Qdrant embeddings.
 
-> **Scope note:** `document_content` stores the API annotation/heading layer, **not** full PDF bodies (official `pravo.gov.ru` PDFs are mostly raster scans without an embedded text layer; see [SCOPE.md](SCOPE.md)). Qdrant vectors are optional in Phase 1 because `query-laws` runs keyword search over PostgreSQL trigrams and does not query Qdrant yet.
+> **Scope note:** `document_content` stores the API annotation/heading layer, **not** full PDF bodies (official `pravo.gov.ru` PDFs are mostly raster scans without an embedded text layer; see [SCOPE.md](SCOPE.md)). Populating `document_content.full_text` (via `--skip-embeddings`) is required for `query-laws`, which runs PostgreSQL Russian full-text search (`to_tsvector` / `plainto_tsquery`) over `document_content.full_text`; Qdrant vectors remain optional and unused in Phase 1.
 
 ### Quick Start
 
@@ -232,7 +233,7 @@ uv run python scripts/sync/content_sync.py --recreate-collection
 **Current Status:**
 - See [SCOPE.md](SCOPE.md) for measured `document_content` length distribution and Qdrant vector counts in the public backup.
 
-**Estimated time for full sync (~1.1M documents):**
+**Estimated time for a full corpus sync:**
 - Content parsing: 4-6 hours
 - Embeddings (RTX 3060): 12-20 hours
 - Total: ~16-26 hours

@@ -65,7 +65,7 @@ docker compose up -d
 ./restore.sh law7_backup_20260211_014519
 cd ..
 
-# 5. Apply post-restore SQL migrations (see "Post-Restore Migrations" below)
+# 5. Apply post-restore SQL migrations (Bash / Git Bash / WSL; see "Post-Restore Migrations" below)
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
 ```
@@ -74,13 +74,13 @@ docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/po
 
 **IMPORTANT**: This backup contains legal documents from official Russian government portals (`publication.pravo.gov.ru`, `kremlin.ru`, `government.ru`). See [DISCLAIMER.md](DISCLAIMER.md) for full details.
 
-- **Official government documents** are outside copyright protection under Russian Civil Code Article 1259(6)(1)
+- **Official government documents** are not objects of copyright under Russian Civil Code Article 1259(6)(1)
 - **NOT for official use** in court or government bodies
 - **NO guarantee of accuracy, completeness, or timeliness**
 - Always verify against original sources for official purposes
 
 The **software and database structure** are licensed under AGPL-3.0 with an additional permission under Section 7 (see [LICENSE](../LICENSE) and [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
-The **official legal texts themselves** are public domain under Russian law.
+The **official legal texts themselves** are not objects of copyright under Russian law (Civil Code Article 1259(6)(1)).
 
 ## Creating Backups
 
@@ -293,7 +293,7 @@ Both migrations are idempotent and align the restored `consolidated_codes` table
 - `docker/postgres/migrations/003_consolidated_codes_official_acts.sql` — verified founding acts, dates, and official URLs for all registered codes
 - `docker/postgres/migrations/004_consolidated_codes_referents.sql` — explicit `official_url_kind`, `official_text_eo_number`, and `ips_document_type` referents
 
-Run from the repository root:
+Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is not supported in Windows PowerShell 5.1):
 
 ```bash
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
@@ -313,12 +313,12 @@ These migrations apply verified article-number, article-boundary, and repeal-not
 - `011_verified_article_numbers.sql`
 - `012_verified_land_housing_forest_numbers.sql`
 
-- **Keep an unmigrated restore** if you want to reproduce the unmodified 2026-02-11 baseline counts in [SCOPE.md](SCOPE.md).
-- **Apply `005`–`012`** on your working/audit database for day-to-day MCP queries and to run `LAW7_TEST_PUBLIC_BACKUP=1 npm test` or `node scripts/tools/audit_articles.mjs` (see [article-audit.md](../scripts/tools/article-audit.md)).
+> **Baseline vs. migrated database (per [SCOPE.md](SCOPE.md) §3):** Applying `005`–`012` updates `code_article_versions` in place and **overwrites the unmodified 2026-02-11 baseline**. Keep an unmigrated restore if you need to reproduce the raw baseline figures in `SCOPE.md`. To run the article audit (`LAW7_TEST_PUBLIC_BACKUP=1 npm test` or `node scripts/tools/audit_articles.mjs`; see [article-audit.md](../scripts/tools/article-audit.md)), apply `005`–`012` to a **separate** restored database (or accept modifying `law7` in place for day-to-day local queries).
 
-Run from the repository root (Bash / Git Bash / WSL):
+Run from the repository root (Bash / Git Bash / WSL — set `TARGET_DB` to your separate audit database, or `law7` if migrating your working database in place):
 
 ```bash
+TARGET_DB=law7_audit   # or law7 to migrate the working database in place
 for migration in \
   docker/postgres/migrations/005_koap_article_numbers.sql \
   docker/postgres/migrations/006_labor_article_boundaries.sql \
@@ -329,7 +329,7 @@ for migration in \
   docker/postgres/migrations/011_verified_article_numbers.sql \
   docker/postgres/migrations/012_verified_land_housing_forest_numbers.sql
 do
-  docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < "$migration" || exit 1
+  docker exec -i law7-postgres psql -U law7 -d "$TARGET_DB" -v ON_ERROR_STOP=1 < "$migration" || exit 1
 done
 ```
 
