@@ -177,7 +177,7 @@ describe('query-laws tool', () => {
       expect(searchDocuments).toHaveBeenCalledWith('test', 5, undefined, 'RU');
     });
 
-    it('should pass country_id to searchDocuments', async () => {
+    it('should pass the upper-cased country_code to searchDocuments', async () => {
       const mockDocuments = [
         {
           eo_number: '0001202601170001',
@@ -188,15 +188,15 @@ describe('query-laws tool', () => {
 
       vi.mocked(searchDocuments).mockResolvedValue(mockDocuments as any);
 
-      const input = {
-        country_code: 'US',  // Using US as a test country code
+      const input = QueryLawsInputSchema.parse({
+        country_code: 'ru',
         query: 'test',
         max_results: 10,
-      };
+      });
 
       await executeQueryLaws(input);
 
-      expect(searchDocuments).toHaveBeenCalledWith('test', 10, undefined, 'US');
+      expect(searchDocuments).toHaveBeenCalledWith('test', 10, undefined, 'RU');
     });
   });
 
