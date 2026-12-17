@@ -57,8 +57,8 @@ Green: exists today. Yellow: partly exists. Grey, dashed: planned.
 
 | Step | Today | Planned |
 |---|---|---|
-| Official artifact | **Exists at the source.** Each document record carries its official identifier (`eo_number`), from which the publication URL can be rebuilt; each consolidated code is linked to its founding act. Nothing from the artifact itself is stored. | — |
-| `sha256` + retrieval date | **Not built.** No hash of the source artifact and no retrieval date are stored. The empty schema for them exists (migration `013_source_provenance.sql`). | Stage 3.3: a sample backfill fills `source_sha256`, `retrieved_at` and the signature status per document. |
+| Official artifact | **Exists at the source.** Each document record carries its official identifier (`eo_number`), from which the publication URL can be rebuilt; each consolidated code is anchored to its founding act. Nothing from the artifact itself is stored. | — |
+| `sha256` + retrieval date | **Not built.** No hash of the source artifact and no retrieval date are stored. | Stage 3.2: per-document `source_sha256`, `source_retrieved_at` and signature status. |
 | Extracted text + `extractor_id@version` | **Partial.** Text is stored with an MD5 `text_hash` of our own copy, which detects changes but proves nothing about the source. The extractor and its version are not recorded. | Stage 3.1 makes extraction deterministic; the manifest (Stage 3.4) records the extractor and its version for each text. |
 | Article version | **Partial.** Each consolidated code article holds a single imported version. There is no dated history. | Stage 4: dated versions built from the amending acts. |
 | Independent `verify.py` | **Not built.** There is no manifest and no verifier. | Stage 3.4–3.5: a signed manifest and a standalone `verify.py` that anyone can run against the official source. |
@@ -73,7 +73,7 @@ how far back each country can be verified, are defined in [docs/GLOSSARY.md](doc
 | Russia | `Phase 1` proof of concept (frozen snapshot, see [SCOPE](docs/SCOPE.md)) | [publication.pravo.gov.ru](http://publication.pravo.gov.ru/), [kremlin.ru](http://kremlin.ru/), [government.ru](http://government.ru/) |
 | Other countries | Open for proposals | [Propose a country](https://github.com/mikhashev/law7/issues/new?template=country_proposal.md) |
 
-A country proposal is research about a jurisdiction's official sources: license, API, signatures
+A country proposal is research about a jurisdiction's official sources: licence, API, signatures
 and anchor horizon. It is an issue, not code. Pull requests that add a country's code open once
 Stage 3 provenance, the adapter kit and a maintainer-run pilot adapter are in place; progress is
 tracked in the [country adapters epic](https://github.com/mikhashev/law7/issues/120). The
@@ -93,7 +93,7 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 
 | Tool | Description |
 |------|-------------|
-| `query-laws` | Keyword search (PostgreSQL Russian full-text search) over the stored text of legal documents. For most documents that text is the annotation and heading layer, not the body of the act. Semantic and hybrid search are not implemented. |
+| `query-laws` | Keyword search over the stored text of legal documents: Russian full-text search over `document_content.full_text` with `plainto_tsquery` (all words), falling back to an OR of the words through `to_tsquery` when that returns no rows. For most documents that text is the annotation and heading layer, not the body of the act. Semantic and hybrid search are not implemented. |
 | `get-law` | Retrieve a specific document by `eo_number` |
 | `list-countries` | List supported countries (currently Russia) |
 | `get-statistics` | Get live database statistics, snapshot date, and content coverage |
@@ -154,7 +154,6 @@ The Docker Compose setup is in `docker/`.
 | [DATA_PIPELINE](docs/DATA_PIPELINE.md) | Pipeline commands: code import, sync, content parsing |
 | [BACKUP_RESTORE](docs/BACKUP_RESTORE.md) | Creating, verifying and restoring database backups |
 | [CONTRIBUTING](CONTRIBUTING.md) | How to propose, verify and submit a change |
-| [CHANGELOG](CHANGELOG.md) | What changed between versions, and what you need to do after updating |
 
 ## Contributing
 
