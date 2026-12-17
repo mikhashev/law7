@@ -64,9 +64,11 @@ docker compose up -d --wait
 ./restore.sh law7_backup_20260211_014519
 cd ..
 
-# 4. Apply post-restore SQL migrations (003-004 schema alignment; Bash / Git Bash / WSL)
+# 4. Apply post-restore SQL migrations (003-004 schema alignment, 013-014 provenance; Bash / Git Bash / WSL)
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
 #    Do not glob 003_*.sql (003_add_download_urls_column.sql is already in the dump).
 #    The audited article fixes (005-012) overwrite the raw snapshot baseline: apply them in place
 #    or to a separate restore. See docs/BACKUP_RESTORE.md for exact psql commands and

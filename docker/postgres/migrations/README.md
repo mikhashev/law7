@@ -40,6 +40,7 @@ Two kinds of database are meant below:
 | [011_verified_article_numbers.sql](011_verified_article_numbers.sql) | GRK_RF, UPK_RF and VZK_RF: restores dotted numbers (81 to 8.1 and so on) and removes a foreign tail from GRK_RF 8.1. | yes | no | restored backup |
 | [012_verified_land_housing_forest_numbers.sql](012_verified_land_housing_forest_numbers.sql) | ZK_RF, ZhK_RF and LK_RF: removes a decimal point put inside integer article numbers (8.6 to 86 and so on). | yes | no | restored backup |
 | [013_source_provenance.sql](013_source_provenance.sql) | Adds the empty provenance schema of issue #103: `source_artifacts`, `source_retrievals`, `signature_checks`, six nullable provenance columns on `document_content` and the trigger that clears them when the text changes. | yes | yes, verbatim | restored backup; a no-op on a fresh database |
+| [014_signature_check_reason.sql](014_signature_check_reason.sql) | Adds `signature_checks.reason` (issue #104): why a signature check is not `content_bound`, NULL exactly when it is, with the constraint `signature_checks_reason_check`. Rows checked before it get `signature_not_served` or `not_recorded`. Needs `013`. | yes | yes, verbatim | restored backup, after `013`; a no-op on a fresh database |
 
 ### How the columns were checked
 
@@ -48,7 +49,7 @@ Two kinds of database are meant below:
 **Idempotent** means a second run on the same database raises no error and changes nothing.
 
 - `yes` for `001_add_source_column`, `001_phase7_countries` and `003_add_download_urls_column`: only `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `COMMENT ON` and updates to fixed values. A second run of `001_phase7_countries` marks `federal` only documents still without a level, so documents loaded between the two runs are marked too.
-- `yes` for `003`, `004` and `013`: `ADD COLUMN IF NOT EXISTS`, `CREATE ... IF NOT EXISTS`, `CREATE OR REPLACE`, a `DO` block that adds a constraint only when `pg_constraint` lacks it, and updates to fixed values. For `013` the offline test `scripts/test/test_source_provenance_sql.py` (`test_only_idempotent_statements`) checks this too.
+- `yes` for `003`, `004`, `013` and `014`: `ADD COLUMN IF NOT EXISTS`, `CREATE ... IF NOT EXISTS`, `CREATE OR REPLACE`, a `DO` block that adds a constraint only when `pg_constraint` lacks it, and updates to fixed values. For `013` the offline test `scripts/test/test_source_provenance_sql.py` (`test_only_idempotent_statements`) checks this too.
 - `yes` for `005` to `012`: every update and insert requires the stored title or body to match an MD5 digest, the expected source and version date, and an empty destination number. After one run those conditions no longer hold, so a second run matches no row (`007` also inserts with `ON CONFLICT DO NOTHING`; `008` requires `NOT is_repealed`; `009` also recognises the output of an earlier version of itself).
 - `no` for `001_fix_article_number_reference` and `002_add_full_unique_constraint`: `CREATE UNIQUE INDEX` without `IF NOT EXISTS`. Both run inside `BEGIN; ... COMMIT;`, so a second run fails and changes nothing.
 - `no` for `001_phase7c_regional_courts_ministry`: its seven `CREATE TRIGGER` statements have no `OR REPLACE`, and its agency seed uses `ON CONFLICT DO NOTHING` on a table whose only unique key is a generated UUID, so a run that gets that far inserts the three agencies again.
@@ -56,7 +57,7 @@ Two kinds of database are meant below:
 
 **Already in `init.sql`** compares the objects and values a file creates with those `init.sql` creates.
 
-- `yes, verbatim` for `013`: `init.sql` copies its statements under a header naming the file, and `scripts/test/test_source_provenance_sql.py` (`test_init_sql_mirrors_the_migration_statement_for_statement`) fails when the two differ.
+- `yes, verbatim` for `013` and `014`: `init.sql` copies their statements under a header naming each file, and `scripts/test/test_source_provenance_sql.py` (`test_init_sql_mirrors_the_migration_statement_for_statement`) and `scripts/test/test_signature_check_reason_sql.py` fail when the two differ.
 - `yes` for `003` and `004`, read together: `init.sql` has every column they add, the unique index `uq_consolidated_codes_founding_act`, both checks (an inline `CHECK` gets the name `consolidated_codes_<column>_check`, the name the `DO` blocks test for), and all 14 comments they write. The values of their two `UPDATE ... FROM (VALUES ...)` statements, `004` applied over `003`, were compared with the `INSERT INTO consolidated_codes` of `init.sql` for every row and seeded column, with no difference. `003` alone is older: it writes titles in the `Кодекс Российской Федерации от ...` form, the 2020 text eoNumber as the founding act of KONST_RF, and older comments, which `004` replaces. Run `003` and `004` together or not at all.
 - `partly` for `001_add_source_column`: `init.sql` has `consolidated_codes.source` and `idx_consolidated_codes_source`, but not `code_article_versions.source`, `idx_code_article_versions_source`, or either column comment.
 - `partly` for `001_phase7c_regional_courts_ministry`: `init.sql` has the function `update_updated_at_column()` and a table named `court_decisions` with a different set of columns (no `court_type`, `decision_type` or `binding_nature`); the other seven tables are not in `init.sql`.
@@ -73,7 +74,8 @@ The file names stay as they are, because `docs/BACKUP_RESTORE.md`, `docs/SCOPE.m
 1. [003_consolidated_codes_official_acts.sql](003_consolidated_codes_official_acts.sql)
 2. [004_consolidated_codes_referents.sql](004_consolidated_codes_referents.sql), which needs `003`: it comments on the index `003` creates.
 3. [013_source_provenance.sql](013_source_provenance.sql)
-4. Optional: `005` to `012`, in number order. They overwrite the unmodified 2026-02-11 rows of `code_article_versions`, so apply them to a separate restored database if you need the baseline figures of `docs/SCOPE.md`.
+4. [014_signature_check_reason.sql](014_signature_check_reason.sql), which needs `013`.
+5. Optional: `005` to `012`, in number order. They overwrite the unmodified 2026-02-11 rows of `code_article_versions`, so apply them to a separate restored database if you need the baseline figures of `docs/SCOPE.md`.
 
 This is the order of [BACKUP_RESTORE.md, *Post-Restore Migrations*](../../../docs/BACKUP_RESTORE.md#post-restore-migrations) and of [SCOPE.md §3](../../../docs/SCOPE.md#3-how-to-re-measure). Do not apply the `001_` and `002_` files or `003_add_download_urls_column.sql` to a restored backup.
 
@@ -84,7 +86,7 @@ Read from the code, not checked against a database:
 - **Contains** `code_article_versions.source` (`001_add_source_column`): migrations `005` to `012` were written against the backup and filter on that column.
 - **Contains** the tables of `001_phase7c_regional_courts_ministry`, with `court_decisions` in that file's shape rather than the shape `init.sql` gives it: `docs/SCOPE.md` §1 reports interpretations and court decisions loaded and the regional and reference tables empty, and `src/tools/search-court-decisions.ts` and `src/tools/search-interpretations.ts` read columns that only that file defines. Issue #153 records one column where the backup's `court_decisions` and `init.sql` differ.
 - **Contains** `official_interpretations.download_urls` (`003_add_download_urls_column`), as `docs/BACKUP_RESTORE.md` and `docs/SCOPE.md` §3 state.
-- **Does not contain** `003_consolidated_codes_official_acts`, `004`, `005` to `012` or `013`. Each was first committed after 2026-02-11 (2026-09-14, 2026-12-16 and 2026-12-17) and is written against the backup's state: `003` and `004` describe the restored rows they correct, `005` to `012` repair its rows, and `013` was measured on a restored copy after it was applied (`docs/SCOPE.md` §1).
+- **Does not contain** `003_consolidated_codes_official_acts`, `004`, `005` to `012`, `013` or `014`. Each was first committed after 2026-02-11 (2026-09-14, 2026-12-16 and 2026-12-17) and is written against the backup's state: `003` and `004` describe the restored rows they correct, `005` to `012` repair its rows, and `013` was measured on a restored copy after it was applied (`docs/SCOPE.md` §1).
 - **Not determined**: whether the backup has the effects of `001_fix_article_number_reference`, `002_add_full_unique_constraint` (or `article_number_reference` at all), `001_phase7_countries`, `002_add_official_interpretations_unique_constraint`, and the index and comments of `001_add_source_column`. All were first committed before 2026-02-11, so they may be in it. Settling it needs a fresh restore of the archive, inspected with `\d`; the working database may have had migrations applied since. Do not re-run these files to find out: three of them are not idempotent, and `001_phase7_countries` marks every document without a level as `federal`.
 
 ## Known gaps

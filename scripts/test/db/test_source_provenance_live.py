@@ -225,9 +225,25 @@ def db(engine):
 @pytest.fixture
 def conn(db):
     """``db`` with the 013 schema present; without it only test_migration_013_is_applied fails."""
+    global _REASON_COLUMN
     if _sql(db, "SELECT to_regclass('public.source_artifacts')").scalar() is None:
         pytest.skip("migration 013 not applied to this database")
+    _REASON_COLUMN = (
+        _sql(
+            db,
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'"
+            " AND table_name = 'signature_checks' AND column_name = 'reason'",
+        ).scalar()
+        is not None
+    )
     return db
+
+
+# Columns that later migrations add to the 013 tables: allowed, not required, here.
+LATER_COLUMNS = {("signature_checks", "reason")}  # 014_signature_check_reason.sql
+# Whether this database has migration 014, whose constraint needs a reason exactly when a
+# check is not content_bound; set by the conn fixture.
+_REASON_COLUMN = False
 
 
 def _sql(conn, statement: str, **params):
@@ -310,6 +326,8 @@ def _check_sql(**overrides) -> tuple[str, dict]:
         "verified_at": "2026-12-17T00:00:00Z",
     }
     values.update(overrides)
+    if _REASON_COLUMN and "reason" not in values:  # migration 014 applied
+        values["reason"] = None if values["content_bound"] == "content_bound" else "test_reason"
     columns = ", ".join(values)
     placeholders = ", ".join(f":{c}" for c in values)
     return f"INSERT INTO signature_checks ({columns}) VALUES ({placeholders})", values
@@ -343,9 +361,11 @@ def test_columns_exist_with_types_and_nullability(conn):
     wrong = {k: (v, actual.get(k)) for k, v in EXPECTED_COLUMNS.items() if actual.get(k) != v}
     assert not wrong, f"expected vs actual: {wrong}"
     for table in ("source_artifacts", "source_retrievals", "signature_checks"):
-        extra = {c for (t, c) in actual if t == table} - {
-            c for (t, c) in EXPECTED_COLUMNS if t == table
-        }
+        extra = (
+            {c for (t, c) in actual if t == table}
+            - {c for (t, c) in EXPECTED_COLUMNS if t == table}
+            - {c for (t, c) in LATER_COLUMNS if t == table}
+        )
         assert not extra, f"{table} has unexpected columns {extra}"
 
 
