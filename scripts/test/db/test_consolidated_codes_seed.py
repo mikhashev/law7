@@ -196,9 +196,13 @@ def test_only_the_constitution_has_no_act_number(seed):
     """NULL act number is legitimate only where status says 'none'."""
     for code, row in seed.items():
         if row["original_eo_number"] is None:
-            assert row["founding_act_status"] == "none", f"{code}: NULL number but status is not 'none'"
+            assert (
+                row["founding_act_status"] == "none"
+            ), f"{code}: NULL number but status is not 'none'"
         else:
-            assert row["founding_act_status"] == "known", f"{code}: has a number but status is not 'known'"
+            assert (
+                row["founding_act_status"] == "known"
+            ), f"{code}: has a number but status is not 'known'"
     assert seed["KONST_RF"]["founding_act_status"] == "none"
 
 
@@ -390,15 +394,17 @@ def load_live_rows() -> dict[str, dict]:
     rows_query = text("SELECT code, " + ", ".join(COMPARED) + " FROM consolidated_codes")
     engine = create_engine(url)
     try:
-        with engine.connect() as conn:
+        # Only a failure to connect is a skip. Once the copy answers, an error in a query
+        # (a missing table, for example) fails the run that asked for the comparison.
+        try:
+            connection = engine.connect()
+        except Exception as exc:
+            pytest.skip(f"scratch database not reachable: {exc}")
+        with connection as conn:
             current = conn.execute(query).scalar()
             if current.lower() == WORKING_DB:  # belt and braces: never the working database
                 pytest.fail(f"connected to {current!r}, refusing", pytrace=False)
             result = conn.execute(rows_query).mappings().all()
-    except pytest.fail.Exception:
-        raise
-    except Exception as exc:
-        pytest.skip(f"scratch database not reachable: {exc}")
     finally:
         engine.dispose()
 
@@ -527,3 +533,82 @@ def test_the_file_never_opens_a_connection_through_the_pipeline_settings():
             if name == "get_db_connection":
                 offenders.append(name)
     assert not offenders, f"connects through settings that follow DB_NAME: {offenders}"
+
+
+class _FakeResult:
+    def __init__(self, value):
+        self.value = value
+
+    def scalar(self):
+        return self.value
+
+
+class _FakeConnection:
+    """Answers current_database() with ``current``; the row query raises ``rows_error``."""
+
+    def __init__(self, current, rows_error):
+        self.current = current
+        self.rows_error = rows_error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, query):
+        if "current_database" in str(query):
+            return _FakeResult(self.current)
+        raise self.rows_error
+
+
+class _FakeEngine:
+    def __init__(self, connect_error=None, current="law7_scratch", rows_error=None):
+        self.connect_error = connect_error
+        self.current = current
+        self.rows_error = rows_error or AssertionError("the row query must not run")
+
+    def connect(self):
+        if self.connect_error is not None:
+            raise self.connect_error
+        return _FakeConnection(self.current, self.rows_error)
+
+    def dispose(self):
+        pass
+
+
+def _use_engine(monkeypatch, engine):
+    import sqlalchemy
+
+    monkeypatch.setattr(sqlalchemy, "create_engine", lambda *a, **k: engine)
+    monkeypatch.setenv(SCRATCH_DB_VARIABLE, "law7_scratch")
+
+
+def test_an_unreachable_scratch_database_skips(monkeypatch):
+    _use_engine(monkeypatch, _FakeEngine(connect_error=OSError("connection refused")))
+    with pytest.raises(pytest.skip.Exception, match="not reachable"):
+        load_live_rows()
+
+
+class _MissingTable(Exception):
+    pass
+
+
+def test_a_failing_row_query_on_a_reachable_scratch_database_is_an_error_not_a_skip(
+    monkeypatch,
+):
+    """Asked for explicitly, the comparison must not hide a broken copy behind "not reachable"."""
+    missing = _MissingTable('relation "consolidated_codes" does not exist')
+    _use_engine(monkeypatch, _FakeEngine(rows_error=missing))
+    try:
+        with pytest.raises(_MissingTable):
+            load_live_rows()
+    except pytest.skip.Exception as skipped:
+        pytest.fail(f"a broken scratch copy was skipped: {skipped}", pytrace=False)
+
+
+@pytest.mark.parametrize("current", ["law7", "LAW7"])
+def test_a_connection_that_lands_on_the_working_database_is_refused(monkeypatch, current):
+    _use_engine(monkeypatch, _FakeEngine(current=current))
+    with pytest.raises(pytest.fail.Exception, match="refusing"):
+        load_live_rows()
