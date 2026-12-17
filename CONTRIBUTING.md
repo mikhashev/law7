@@ -5,7 +5,7 @@ Thanks for contributing to Law7. This page explains how to propose, verify, and 
 ## Before You Start
 
 - **Small fixes** (a bug, a typo, a broken link, a missing test): fork the repository, create a branch from `main`, and open a pull request directly against `main`.
-- **Anything larger** (a new feature, a database migration, a change to MCP tool output contracts, a new dependency): open an [issue](https://github.com/mikhashev/law7/issues) first so scope and design are agreed before you write the code.
+- **Anything larger** (a new feature, a database migration, a change to MCP tool output contracts, a new dependency): open an [issue](https://github.com/mikhashev/law7/issues) first, using the [Task](.github/ISSUE_TEMPLATE/task.md) template (*What happens*, *What to do*, *Done when*), so scope and design are agreed before you write the code.
 - **Looking for something to work on?** Read [docs/ROADMAP.md](docs/ROADMAP.md) (especially *What We Are NOT Doing Right Now*) and check open issues labelled [`good first issue`](https://github.com/mikhashev/law7/labels/good%20first%20issue) or [`help wanted`](https://github.com/mikhashev/law7/labels/help%20wanted).
 - **Proposing a new country?** Open an issue with the [Country proposal](.github/ISSUE_TEMPLATE/country_proposal.md) template. Proposals are research about official sources only for now; code pull requests for a new country open once the gates in [issue #120](https://github.com/mikhashev/law7/issues/120) are met (see [docs/ROADMAP.md](docs/ROADMAP.md), *What We Are NOT Doing Right Now*).
 - **Security problems:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
@@ -127,6 +127,13 @@ If you change article import or article lookup, also replay the [article and edi
 - **No private data** in code, tests, fixtures, or commit messages (no credentials, tokens, real personal paths, or live `.env` values).
 - **Check an issue or PR text before posting it:** `python scripts/tools/text_leakcheck.py draft.md` (or `-` to read stdin). It runs the private-data checks of the commit hooks below with the same settings, and also refuses a path inside a directory `.gitignore` excludes (read from `.gitignore`; build output and virtual environments listed under `[text]` in `scripts/tools/git-hooks/config.toml` pass), an absolute drive-letter path, and a relative path that leaves the repository (`../`); write repository paths from the repository root, even when quoting a document's relative link. Add `--cite <commit>` to check that every `path:N` / `path:N-M` reference names a file that exists at that commit with at least that many lines; a citation outside the repository is counted, not printed. Findings name the draft by its file name only. Exit status: 0 clean, 1 findings, 2 usage error.
 - **No DCO sign-off is required** at this stage.
+
+### Merging
+
+- `main` accepts changes only through pull requests. A pull request merges when the required checks pass: **Node (MCP server)**, **Python (data pipeline)** and **Hygiene**. Force pushes and deleting `main` are blocked.
+- **Squash** a pull request whose commits are iterations of one change; the squash subject ends with `(#N)` and its body keeps the closing keyword (`Fixes #N`).
+- **Rebase** when each commit should stay in the history on its own, for example one commit per major dependency bump, or a change that follows the reasoning chain (GLOSSARY, ADR, schema, tests) step by step.
+- Merge commits are disabled, so the history stays linear. A branch is deleted automatically after its pull request merges.
 
 ### Commit Hooks (Private Data and Commit Messages)
 
