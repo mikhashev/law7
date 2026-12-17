@@ -3,7 +3,7 @@
 # Law7: verifiable legal texts for AI assistants
 
 [![CI](https://github.com/mikhashev/law7/actions/workflows/ci.yml/badge.svg)](https://github.com/mikhashev/law7/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-orange)](package.json)
 
 Law7 serves legal texts to AI assistants over the [Model Context Protocol](https://modelcontextprotocol.io/)
@@ -109,13 +109,16 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 
 ## Quick start
 
-You need Node.js 22.12+, Python 3.11.5+ with [uv](https://docs.astral.sh/uv/), and Docker with
-Compose v2. First download the public snapshot into `docker/backups/` (link and SHA256 in
-[docs/SETUP.md](docs/SETUP.md#1-get-the-data)).
+You need Node.js 22.12+, Docker with Compose v2, and an MCP client (the last line uses the
+Claude Code CLI). Python is needed only to build the data yourself (see
+[docs/SETUP.md](docs/SETUP.md)). After cloning, download the public snapshot into
+`docker/backups/` (link and SHA256 in [docs/SETUP.md](docs/SETUP.md#1-get-the-data)).
 
 ```bash
 git clone https://github.com/mikhashev/law7 && cd law7
+# download the snapshot into docker/backups/ now
 cp .env.example .env && cp docker/.env.example docker/.env
+# set the same DB_PASSWORD in .env and docker/.env before starting the database
 cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20260211_014519 && cd ..
 npm ci && npm run build
 # Linux/macOS; on Windows pass the full path, e.g. C:/path/to/law7/dist/index.js
@@ -168,7 +171,7 @@ qualified lawyer. See [docs/DISCLAIMER.md](docs/DISCLAIMER.md).
 
 ## License
 
-AGPL-3.0 with an additional permission under section 7. See [LICENSE](LICENSE) for the full
+AGPL-3.0-or-later with an additional permission under section 7. See [LICENSE](LICENSE) for the full
 license text and [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md) for the additional permission
 (linking exception).
 

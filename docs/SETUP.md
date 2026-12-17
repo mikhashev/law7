@@ -216,17 +216,22 @@ presenting imported text as a past wording; omit `as_of_date` to inspect the sto
 
 ## 5. Dependencies
 
+The main dependencies are listed below; the complete lists are in `package.json` and `pyproject.toml`.
+
 ### TypeScript (MCP server)
 
 - `@modelcontextprotocol/sdk`: MCP protocol
 - `pg`: PostgreSQL client
 - `@qdrant/js-client-rest`: Qdrant vector DB client
 - `zod`: input schema validation
+- `dotenv`: loads `.env`
 
 ### Python (data pipeline)
 
 - `pandas`: data processing
 - `sqlalchemy`: database ORM
+- `psycopg2-binary`: PostgreSQL driver
+- `requests`: HTTP client for the official portals
 - `beautifulsoup4`: HTML parsing
 - `pdfplumber`: PDF text extraction
 - `sentence-transformers`: embeddings (multilingual models)
