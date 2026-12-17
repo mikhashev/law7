@@ -180,6 +180,41 @@ The full tool list is in the [README](../README.md).
 Can you search for documents about "трудовой договор" in Russia and show me the results?
 ```
 
+### HTTP transport (optional)
+
+Use stdio, as above, whenever you can: the assistant starts the server itself and nothing listens
+on the network. The HTTP transport is for a client that cannot start a local process. It serves the
+same server over HTTP with Server-Sent Events: `GET /sse` opens a session, the client posts to
+`/messages`, and `GET /health` reports status.
+
+```bash
+npm run build
+npm run start:http     # listens on 127.0.0.1:3000
+```
+
+**Safe default.** With none of the variables below set, the server listens on `127.0.0.1` only,
+answers 403 to any request whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]`, and does
+not offer `fetch-and-ingest`. The `Host` check stops DNS rebinding: a web page open in your browser
+could otherwise make your browser send requests to the local server and call its tools.
+
+The variables are read from the environment or from the root `.env`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `3000` | TCP port. |
+| `HOST` | `127.0.0.1` | Bind address. `127.0.0.1`, `localhost` and `::1` stay on this machine. Any other value, such as `0.0.0.0`, also needs `ALLOWED_HOSTS` and `HTTP_AUTH_TOKEN`; without both the server refuses to start and exits with code 1. |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma-separated host names a request's `Host` header may carry, without a port; IPv6 addresses in brackets. When set, it replaces the default list. Any name other than `localhost`, `127.0.0.1` or `[::1]` also needs `HTTP_AUTH_TOKEN`, whatever `HOST` is; without it the server refuses to start. |
+| `HTTP_AUTH_TOKEN` | not set | When set, every request except `GET /health` needs `Authorization: Bearer <token>` and gets a bare 401 otherwise. It also works on a loopback address. Spaces around it are trimmed; a token with whitespace inside is refused at startup. Use a long random value, for example `openssl rand -hex 32`. |
+| `HTTP_ENABLE_INGEST` | not set | `1` registers `fetch-and-ingest`, which runs the Python pipeline: it fetches kremlin.ru and, by default, writes to the database. Any other value leaves the tool out. |
+
+**Risk of exposing it.** A server reachable from other machines gives anyone who holds the token
+every tool it offers. The server speaks plain HTTP, so the token and the answers cross the network
+unencrypted: put a TLS-terminating reverse proxy in front of it, list the proxy's public host name
+in `ALLOWED_HOSTS`, and keep `HOST` on a loopback address when the proxy runs on the same machine.
+`HTTP_AUTH_TOKEN` is required in that setup too: the server refuses to start when `ALLOWED_HOSTS`
+lists a public name and no token is set, even with `HOST=127.0.0.1`. Do not set
+`HTTP_ENABLE_INGEST=1` on a server others can reach.
+
 ## 4. Usage tips
 
 ### Example questions

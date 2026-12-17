@@ -8,6 +8,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ZodType, z } from 'zod';
 
@@ -66,28 +67,50 @@ function handler<S extends ZodType>(
   return { schema, execute };
 }
 
-/** Registry of every callable tool, keyed by its MCP tool name. */
-const TOOL_HANDLERS: Record<string, AnyToolHandler> = {
-  'query-laws': handler(QueryLawsInputSchema, executeQueryLaws),
-  'get-law': handler(GetLawInputSchema, executeGetLaw),
-  'list-countries': handler(ListCountriesInputSchema, executeListCountries),
-  'get-statistics': handler(GetStatisticsInputSchema, executeGetStatistics),
+/** A tool as the server offers it: what `tools/list` shows and what `tools/call` runs. */
+interface RegisteredTool {
+  definition: Tool;
+  handler: AnyToolHandler;
+}
+
+/** Name of the tool that runs the Python ingestion pipeline and writes to the database. */
+export const INGEST_TOOL_NAME = 'fetch-and-ingest';
+
+/**
+ * Registry of every tool, in the order `tools/list` returns them. `tools/list`
+ * and `tools/call` are both derived from the same filtered copy of this list
+ * (see `createServer`), so a tool that is not listed cannot be called.
+ */
+const ALL_TOOLS: readonly RegisteredTool[] = [
+  { definition: queryLawsTool, handler: handler(QueryLawsInputSchema, executeQueryLaws) },
+  { definition: getLawTool, handler: handler(GetLawInputSchema, executeGetLaw) },
+  { definition: listCountriesTool, handler: handler(ListCountriesInputSchema, executeListCountries) },
+  { definition: getStatisticsTool, handler: handler(GetStatisticsInputSchema, executeGetStatistics) },
 
   // Consolidation tools
-  'get-code-structure': handler(GetCodeStructureInputSchema, executeGetCodeStructure),
-  'get-article-version': handler(GetArticleVersionInputSchema, executeGetArticleVersion),
-  'trace-amendment-history': handler(TraceAmendmentHistoryInputSchema, executeTraceAmendmentHistory),
+  { definition: getCodeStructureTool, handler: handler(GetCodeStructureInputSchema, executeGetCodeStructure) },
+  { definition: getArticleVersionTool, handler: handler(GetArticleVersionInputSchema, executeGetArticleVersion) },
+  { definition: traceAmendmentHistoryTool, handler: handler(TraceAmendmentHistoryInputSchema, executeTraceAmendmentHistory) },
 
   // Phase 7C tools
-  'search-regional-law': handler(SearchRegionalLawInputSchema, executeSearchRegionalLaw),
-  'get-regional-koap-article': handler(GetRegionalKoapArticleInputSchema, executeGetRegionalKoapArticle),
-  'search-court-decisions': handler(SearchCourtDecisionsInputSchema, executeSearchCourtDecisions),
-  'get-supreme-court-resolution': handler(GetSupremeCourtResolutionInputSchema, executeGetSupremeCourtResolution),
-  'search-interpretations': handler(SearchInterpretationsInputSchema, executeSearchInterpretations),
+  { definition: searchRegionalLawTool, handler: handler(SearchRegionalLawInputSchema, executeSearchRegionalLaw) },
+  { definition: getRegionalKoapArticleTool, handler: handler(GetRegionalKoapArticleInputSchema, executeGetRegionalKoapArticle) },
+  { definition: searchCourtDecisionsTool, handler: handler(SearchCourtDecisionsInputSchema, executeSearchCourtDecisions) },
+  { definition: getSupremeCourtResolutionTool, handler: handler(GetSupremeCourtResolutionInputSchema, executeGetSupremeCourtResolution) },
+  { definition: searchInterpretationsTool, handler: handler(SearchInterpretationsInputSchema, executeSearchInterpretations) },
 
   // On-demand ingestion
-  'fetch-and-ingest': handler(FetchAndIngestInputSchema, executeFetchAndIngest),
-};
+  { definition: fetchAndIngestTool, handler: handler(FetchAndIngestInputSchema, executeFetchAndIngest) },
+];
+
+/** Options for `createServer`. */
+export interface CreateServerOptions {
+  /**
+   * Register `fetch-and-ingest`, which spawns the Python pipeline and writes to
+   * the database. Defaults to `true`, which is what the stdio entry point uses.
+   */
+  includeIngest?: boolean;
+}
 
 /**
  * Render zod issues as one readable line per problem.
@@ -102,9 +125,20 @@ function formatZodIssues(issues: readonly { path: PropertyKey[]; message: string
 }
 
 /**
- * Create and configure the MCP server
+ * Create and configure the MCP server.
+ *
+ * With no options every tool is registered (the stdio entry point). The HTTP
+ * entry point passes `includeIngest: false` unless it is explicitly enabled.
  */
-export function createServer(): Server {
+export function createServer(options: CreateServerOptions = {}): Server {
+  const includeIngest = options.includeIngest ?? true;
+  const tools = ALL_TOOLS.filter(
+    (tool) => includeIngest || tool.definition.name !== INGEST_TOOL_NAME
+  );
+  const handlers = new Map<string, AnyToolHandler>(
+    tools.map((tool) => [tool.definition.name, tool.handler])
+  );
+
   const server = new Server(
     {
       name: config.server.name,
@@ -120,24 +154,7 @@ export function createServer(): Server {
   // List available tools
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     return {
-      tools: [
-        queryLawsTool,
-        getLawTool,
-        listCountriesTool,
-        getStatisticsTool,
-        // Consolidation tools
-        getCodeStructureTool,
-        getArticleVersionTool,
-        traceAmendmentHistoryTool,
-        // Phase 7C tools
-        searchRegionalLawTool,
-        getRegionalKoapArticleTool,
-        searchCourtDecisionsTool,
-        getSupremeCourtResolutionTool,
-        searchInterpretationsTool,
-        // On-demand ingestion
-        fetchAndIngestTool,
-      ],
+      tools: tools.map((tool) => tool.definition),
     };
   });
 
@@ -145,7 +162,7 @@ export function createServer(): Server {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
 
-    const toolHandler = TOOL_HANDLERS[name];
+    const toolHandler = handlers.get(name);
 
     if (!toolHandler) {
       return {
