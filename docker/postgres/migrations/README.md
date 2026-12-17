@@ -11,12 +11,12 @@ There is no migration runner and no table that records which files a database ha
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/<file>.sql
 ```
 
-When in doubt about what a database already has, look at it (`\d table_name`). Try a migration on a scratch copy first, never on the working `law7` database (see [AGENTS.md](/AGENTS.md), *Rules*).
+When in doubt about what a database already has, look at it (`\d table_name`). Try a migration on a scratch copy first, never on the working `law7` database (see [AGENTS.md](../../../AGENTS.md), *Rules*).
 
 Two kinds of database are meant below:
 
 - **fresh database**: built by the current `init.sql` on an empty volume;
-- **restored backup**: the public backup `law7_backup_20260211_014519`, captured on 2026-02-11 and loaded by `docker/restore.sh`, which applies no migration ([BACKUP_RESTORE.md](/docs/BACKUP_RESTORE.md)).
+- **restored backup**: the public backup `law7_backup_20260211_014519`, captured on 2026-02-11 and loaded by `docker/restore.sh`, which applies no migration ([BACKUP_RESTORE.md](../../../docs/BACKUP_RESTORE.md)).
 
 ## Every migration
 
@@ -75,7 +75,7 @@ The file names stay as they are, because `docs/BACKUP_RESTORE.md`, `docs/SCOPE.m
 3. [013_source_provenance.sql](013_source_provenance.sql)
 4. Optional: `005` to `012`, in number order. They overwrite the unmodified 2026-02-11 rows of `code_article_versions`, so apply them to a separate restored database if you need the baseline figures of `docs/SCOPE.md`.
 
-This is the order of [BACKUP_RESTORE.md, *Post-Restore Migrations*](/docs/BACKUP_RESTORE.md#post-restore-migrations) and of [SCOPE.md §3](/docs/SCOPE.md#3-how-to-re-measure). Do not apply the `001_` and `002_` files or `003_add_download_urls_column.sql` to a restored backup.
+This is the order of [BACKUP_RESTORE.md, *Post-Restore Migrations*](../../../docs/BACKUP_RESTORE.md#post-restore-migrations) and of [SCOPE.md §3](../../../docs/SCOPE.md#3-how-to-re-measure). Do not apply the `001_` and `002_` files or `003_add_download_urls_column.sql` to a restored backup.
 
 ### What the restored backup contains
 
@@ -114,5 +114,5 @@ Issue #149 proposes a CI check that a fresh database and a migrated one end with
 3. **Make it idempotent:** a second run must raise no error and change nothing. Use `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE` for functions and triggers, and a `DO` block that adds a constraint only when `pg_constraint` lacks it. Guard every `UPDATE`, `INSERT` and `DELETE` by its precondition (the stored value or its digest, an empty destination), as `005` to `012` do. Wrap the statements in `BEGIN; ... COMMIT;` (no `CREATE INDEX CONCURRENTLY` inside). Run the file twice on a scratch database before opening the pull request.
 4. **Mirror it in `init.sql`**, so a fresh database ends with the same schema. Migration `013` is the model: `init.sql` copies its statements verbatim under a header naming the file, and `test_init_sql_mirrors_the_migration_statement_for_statement` in `scripts/test/test_source_provenance_sql.py` fails when the two differ. A change to seeded rows goes into the matching `INSERT` of `init.sql` (`003` and `004`, guarded by `scripts/test/db/test_consolidated_codes_seed.py`). A repair of rows that exist only in the restored backup has nothing to mirror; say so in the file header.
 5. **Add or extend a test:** an offline test that parses the SQL and runs in CI (`scripts/test/test_source_provenance_sql.py`), a live test that runs only against a scratch database (`scripts/test/db/test_source_provenance_live.py`, `LAW7_TEST_SCRATCH_DB`), or, for a repair of backup rows, a backup test (`src/test/tools/*-backup.test.ts`, `LAW7_TEST_PUBLIC_BACKUP=1`).
-6. **Write an ADR** in `docs/adr/` when the schema change has more than one workable design, before the code ([process](/docs/adr/README.md)); `013` follows [ADR 0001](/docs/adr/0001-provenance-storage.md).
+6. **Write an ADR** in `docs/adr/` when the schema change has more than one workable design, before the code ([process](../../../docs/adr/README.md)); `013` follows [ADR 0001](../../../docs/adr/0001-provenance-storage.md).
 7. **Add its row** to the table above, and, if it applies to a restored backup, add it to the post-restore list in `docs/BACKUP_RESTORE.md` (and to `docs/SCOPE.md` §3 if it changes a measured figure).
