@@ -38,3 +38,26 @@ export function articleNumber(description: string) {
     z.number().refine(Number.isSafeInteger, 'Send a dotted article number as a string (e.g., "12.10").'),
   );
 }
+
+/** Two ASCII letters, either case: the shape of an ISO 3166-1 alpha-2 code. */
+export const COUNTRY_CODE_PATTERN = '^[A-Za-z]{2}$';
+
+/**
+ * A country code as two ASCII letters (ISO 3166-1 alpha-2), case-insensitive,
+ * normalised to upper case.
+ *
+ * The shape is checked here; whether law7 holds the country is a separate
+ * question answered from the `countries` table, and a well-formed code that is
+ * not there is refused by the tool rather than silently searched across every
+ * country (issue #172). Mirror `COUNTRY_CODE_PATTERN` in the JSON inputSchema.
+ */
+export function countryCode(description: string) {
+  return z
+    .string()
+    .regex(
+      new RegExp(COUNTRY_CODE_PATTERN),
+      'country_code must be two ASCII letters (ISO 3166-1 alpha-2), e.g. "RU".',
+    )
+    .transform((value) => value.toUpperCase())
+    .describe(description);
+}

@@ -6,10 +6,15 @@
 import { z } from 'zod';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { searchDocuments } from '../db/postgres.js';
+import { UnknownCountryCodeError } from '../db/country-errors.js';
+import { countryCode, COUNTRY_CODE_PATTERN } from './schema-utils.js';
+import { formatUnknownCountryCode } from './country-refusal.js';
 
 // Input schema for query-laws tool
 export const QueryLawsInputSchema = z.object({
-  country_code: z.string().optional().default('RU').describe('Country code (ISO 3166-1 alpha-2, e.g., "RU", "US")'),
+  country_code: countryCode('Country code (ISO 3166-1 alpha-2, two letters, case-insensitive, e.g., "RU")')
+    .optional()
+    .default('RU'),
   query: z.string().describe('Search query for finding relevant legal documents'),
   max_results: z.number().optional().default(10).describe('Maximum number of results to return'),
 });
@@ -66,7 +71,15 @@ export async function executeQueryLaws(input: QueryLawsInput): Promise<string> {
   // plainto_tsquery, with OR fallback via to_tsquery over document_content.full_text).
   // Semantic search is not wired up: the MCP server has no embedding generation,
   // so the vectors in Qdrant are never read. See Stage 6+ of the roadmap.
-  const results = await searchDocuments(query, max_results, undefined, country_code);
+  let results;
+  try {
+    results = await searchDocuments(query, max_results, undefined, country_code);
+  } catch (error) {
+    if (error instanceof UnknownCountryCodeError) {
+      return formatUnknownCountryCode(error, 'no document search was run');
+    }
+    throw error;
+  }
 
   if (results.length === 0) {
     return `No documents found for query: "${query}"`;
@@ -111,7 +124,8 @@ Stage 6+.
 This tool searches the documents table which contains individual legal publications.
 
 Args:
-  country_code: Country code (ISO 3166-1 alpha-2, e.g., "RU", "US") to search within (default: "RU")
+  country_code: Country code (ISO 3166-1 alpha-2, two letters, e.g., "RU") to search within (default: "RU").
+    A code law7 does not hold is refused ("## Unknown country_code"), never searched across all countries.
   query: Search query text (keywords or phrases)
   max_results: Maximum number of results to return (default: 10)
 
@@ -126,7 +140,8 @@ Examples:
     properties: {
       country_code: {
         type: 'string',
-        description: 'Country code (ISO 3166-1 alpha-2, e.g., "RU", "US")',
+        description: 'Country code (ISO 3166-1 alpha-2, two letters, case-insensitive, e.g., "RU")',
+        pattern: COUNTRY_CODE_PATTERN,
         default: 'RU',
       },
       query: {

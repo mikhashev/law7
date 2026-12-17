@@ -9,7 +9,7 @@ import { executeGetStatistics, GetStatisticsInputSchema } from '../../tools/get-
 vi.mock('../../db/postgres.js', () => ({
   query: vi.fn(),
   getDocumentCount: vi.fn(),
-  getCountryIdFromCode: vi.fn(),
+  resolveCountryId: vi.fn(),
 }));
 
 vi.mock('../../db/qdrant.js', () => ({
@@ -23,7 +23,7 @@ vi.mock('../../config.js', () => ({
   },
 }));
 
-import { query, getDocumentCount, getCountryIdFromCode } from '../../db/postgres.js';
+import { query, getDocumentCount, resolveCountryId } from '../../db/postgres.js';
 import { getPointCount } from '../../db/qdrant.js';
 
 /**
@@ -102,7 +102,7 @@ describe('get-statistics tool', () => {
   describe('executeGetStatistics function', () => {
     const setupMocks = () => {
       vi.mocked(getDocumentCount).mockResolvedValue(157730);
-      vi.mocked(getCountryIdFromCode).mockResolvedValue(1);
+      vi.mocked(resolveCountryId).mockImplementation(async (_id, code) => (code === undefined ? undefined : 1));
       vi.mocked(query).mockImplementation((text: string) => {
         // The combined facts query must be matched before the plain
         // document_content count: both mention document_content.
@@ -264,8 +264,8 @@ describe('get-statistics tool', () => {
 
       expect(result).toContain('**Country Code**: RU');
       expect(result).toContain('50,000');
-      expect(getDocumentCount).toHaveBeenCalledWith(undefined, 'RU');
-      expect(getCountryIdFromCode).toHaveBeenCalledWith('RU');
+      expect(resolveCountryId).toHaveBeenCalledWith(undefined, 'RU');
+      expect(getDocumentCount).toHaveBeenCalledWith(1);
     });
 
     it('should exclude vector stats when include_vector_stats is false', async () => {

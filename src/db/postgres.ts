@@ -5,6 +5,9 @@
 
 import pg, { Pool, PoolClient } from 'pg';
 import { config } from '../config.js';
+import { CountryMismatchError, UnknownCountryCodeError } from './country-errors.js';
+
+export { CountryMismatchError, UnknownCountryCodeError } from './country-errors.js';
 
 // Query result types
 export interface Document {
@@ -173,12 +176,14 @@ async function searchWithTsQuery(
     FROM documents d
     LEFT JOIN document_content dc ON d.id = dc.document_id
     WHERE to_tsvector('russian', dc.full_text) @@ ${queryFunction}('russian', $1)
-    ${countryId ? 'AND d.country_id = $2' : ''}
+    ${countryId !== undefined ? 'AND d.country_id = $2' : ''}
     ORDER BY rank DESC
-    LIMIT $${countryId ? 3 : 2}
+    LIMIT $${countryId !== undefined ? 3 : 2}
   `;
 
-  const params = countryId
+  // The filter depends on whether a country was requested, not on whether its id
+  // is truthy: an id of 0 must still narrow the search (issue #172).
+  const params = countryId !== undefined
     ? [searchText, countryId, limit]
     : [searchText, limit];
 
@@ -192,7 +197,10 @@ async function searchWithTsQuery(
  * @param searchText Search query text
  * @param limit Maximum results to return
  * @param countryId Numeric country ID (deprecated, use countryCode)
- * @param countryCode Country code (ISO 3166-1 alpha-2, e.g., "RU", "US")
+ * @param countryCode Country code (ISO 3166-1 alpha-2, e.g., "RU")
+ * @throws UnknownCountryCodeError when countryCode is not in `countries`; no
+ *   document query is run
+ * @throws CountryMismatchError when countryId and countryCode disagree
  */
 export async function searchDocuments(
   searchText: string,
@@ -200,13 +208,7 @@ export async function searchDocuments(
   countryId?: number,
   countryCode?: string
 ): Promise<(Document & DocumentContent)[]> {
-  // Convert country code to ID if provided
-  let effectiveCountryId: number | undefined;
-  if (countryCode) {
-    effectiveCountryId = await getCountryIdFromCode(countryCode) || undefined;
-  } else {
-    effectiveCountryId = countryId;
-  }
+  const effectiveCountryId = await resolveCountryId(countryId, countryCode);
 
   // Try exact match first (AND logic via plainto_tsquery)
   let results = await searchWithTsQuery(searchText, 'plainto_tsquery', limit, effectiveCountryId);
@@ -255,35 +257,72 @@ export async function getDocumentsByDateRange(
 
 /**
  * Get country ID from country code (ISO 3166-1 alpha-2)
- * @param countryCode Country code (e.g., "RU", "US")
+ * @param countryCode Country code (e.g., "RU")
  * @returns Country ID or null if not found
  */
 export async function getCountryIdFromCode(countryCode: string): Promise<number | null> {
   const text = 'SELECT id FROM countries WHERE LOWER(code) = LOWER($1)';
   const results = await query<{ id: number }>(text, [countryCode]);
-  return results[0]?.id || null;
+  return results[0]?.id ?? null;
+}
+
+/**
+ * Country codes held in `countries`, upper-cased and sorted.
+ */
+export async function listCountryCodes(): Promise<string[]> {
+  const results = await query<{ code: string }>('SELECT code FROM countries ORDER BY code');
+  return results.map((row) => row.code.toUpperCase());
+}
+
+/**
+ * Resolve the requested country to an id, or `undefined` when no country was
+ * requested.
+ *
+ * A requested code that is not in `countries` is refused with
+ * UnknownCountryCodeError instead of being dropped: dropping it would remove the
+ * country filter and answer for every country (issue #172). When both an id and
+ * a code are given they must name the same country, or CountryMismatchError is
+ * thrown.
+ */
+export async function resolveCountryId(
+  countryId?: number,
+  countryCode?: string
+): Promise<number | undefined> {
+  if (countryCode === undefined) {
+    return countryId;
+  }
+
+  const resolvedId = await getCountryIdFromCode(countryCode);
+  if (resolvedId === null) {
+    throw new UnknownCountryCodeError(countryCode.toUpperCase(), await listCountryCodes());
+  }
+
+  if (countryId !== undefined && countryId !== resolvedId) {
+    throw new CountryMismatchError(countryId, countryCode.toUpperCase(), resolvedId);
+  }
+
+  return resolvedId;
 }
 
 /**
  * Get document count by country
  * @param countryId Numeric country ID (optional)
  * @param countryCode Country code (ISO 3166-1 alpha-2, optional)
+ * @throws UnknownCountryCodeError when countryCode is not in `countries`; no
+ *   count query is run
+ * @throws CountryMismatchError when countryId and countryCode disagree
  */
 export async function getDocumentCount(countryId?: number, countryCode?: string): Promise<number> {
-  let effectiveCountryId: number | undefined;
+  const effectiveCountryId = await resolveCountryId(countryId, countryCode);
 
-  // If country code is provided, look up the ID
-  if (countryCode) {
-    effectiveCountryId = await getCountryIdFromCode(countryCode) || undefined;
-  } else {
-    effectiveCountryId = countryId;
-  }
-
-  const text = effectiveCountryId
+  const text = effectiveCountryId !== undefined
     ? 'SELECT COUNT(*) as count FROM documents WHERE country_id = $1'
     : 'SELECT COUNT(*) as count FROM documents';
 
-  const result = await query<{ count: bigint }>(text, effectiveCountryId ? [effectiveCountryId] : []);
+  const result = await query<{ count: bigint }>(
+    text,
+    effectiveCountryId !== undefined ? [effectiveCountryId] : []
+  );
   return Number(result[0].count);
 }
 

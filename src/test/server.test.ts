@@ -192,6 +192,14 @@ describe('MCP server validation error text', () => {
     );
   });
 
+  it.each(['query-laws', 'get-statistics'])('%s: a country_code that is not two letters is rejected', async (name) => {
+    const args = name === 'query-laws' ? { query: 'налог', country_code: 'RUS' } : { country_code: 'RUS' };
+    expect(await errorText(name, args)).toBe(
+      `Error: Invalid arguments for tool "${name}":\n` +
+        '  - country_code: country_code must be two ASCII letters (ISO 3166-1 alpha-2), e.g. "RU".'
+    );
+  });
+
   it('reports an enum value outside the allowed set', async () => {
     expect(await errorText('search-court-decisions', { court_type: 'arbitration' })).toBe(
       'Error: Invalid arguments for tool "search-court-decisions":\n' +

@@ -5,12 +5,17 @@
 
 import { z } from 'zod';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { query, getDocumentCount, getCountryIdFromCode } from '../db/postgres.js';
+import { query, getDocumentCount, resolveCountryId } from '../db/postgres.js';
+import { UnknownCountryCodeError } from '../db/country-errors.js';
+import { countryCode, COUNTRY_CODE_PATTERN } from './schema-utils.js';
+import { formatUnknownCountryCode } from './country-refusal.js';
 import { getPointCount } from '../db/qdrant.js';
 
 // Input schema for get-statistics tool
 export const GetStatisticsInputSchema = z.object({
-  country_code: z.string().optional().describe('Filter statistics by country code (ISO 3166-1 alpha-2, e.g., "RU", "US")'),
+  country_code: countryCode(
+    'Filter statistics by country code (ISO 3166-1 alpha-2, two letters, case-insensitive, e.g., "RU")'
+  ).optional(),
   include_vector_stats: z.boolean().optional().default(true).describe('Include vector database statistics'),
 });
 
@@ -112,28 +117,35 @@ function formatTimestamp(value: Date | string | null | undefined): string {
 export async function executeGetStatistics(input: GetStatisticsInput): Promise<string> {
   const { country_code, include_vector_stats } = input;
 
-  // Convert country code to ID if provided
+  // Resolve the requested country before any count. A code law7 does not hold is
+  // refused: leaving the filter out would report every country's totals under
+  // the requested code (issue #172).
   let countryId: number | undefined;
-  if (country_code) {
-    countryId = await getCountryIdFromCode(country_code) || undefined;
+  try {
+    countryId = await resolveCountryId(undefined, country_code);
+  } catch (error) {
+    if (error instanceof UnknownCountryCodeError) {
+      return formatUnknownCountryCode(error, 'no statistics were computed');
+    }
+    throw error;
   }
 
   // Get document count
-  const totalDocuments = await getDocumentCount(undefined, country_code);
+  const totalDocuments = await getDocumentCount(countryId);
 
   // Get documents with content
   const contentResult = await query<{ count: bigint }>(`
     SELECT COUNT(*) as count
     FROM document_content
     WHERE full_text IS NOT NULL
-    ${countryId ? `AND document_id IN (SELECT id FROM documents WHERE country_id = ${countryId})` : ''}
+    ${countryId !== undefined ? `AND document_id IN (SELECT id FROM documents WHERE country_id = ${countryId})` : ''}
   `);
   const documentsWithContent = Number(contentResult[0].count);
 
   // Corpus freshness + consolidation facts, fetched together so the reported
   // numbers all come from the same moment.
-  const docFilter = countryId ? `WHERE country_id = ${countryId}` : '';
-  const contentFilter = countryId
+  const docFilter = countryId !== undefined ? `WHERE country_id = ${countryId}` : '';
+  const contentFilter = countryId !== undefined
     ? `AND document_id IN (SELECT id FROM documents WHERE country_id = ${countryId})`
     : '';
   //
@@ -191,7 +203,7 @@ export async function executeGetStatistics(input: GetStatisticsInput): Promise<s
       COUNT(d.id) as count
     FROM publication_blocks pb
     LEFT JOIN documents d ON pb.id = d.publication_block_id
-    ${countryId ? `WHERE d.country_id = ${countryId}` : 'WHERE 1=1'}
+    ${countryId !== undefined ? `WHERE d.country_id = ${countryId}` : 'WHERE 1=1'}
     GROUP BY pb.id, pb.code, pb.short_name
     HAVING COUNT(d.id) > 0
     ORDER BY count DESC
@@ -223,8 +235,8 @@ export async function executeGetStatistics(input: GetStatisticsInput): Promise<s
   // Format output
   let output = `## Legal Document Database Statistics\n\n`;
 
-  if (country_code) {
-    output += `**Country Code**: ${country_code.toUpperCase()}\n\n`;
+  if (country_code !== undefined) {
+    output += `**Country Code**: ${country_code}\n\n`;
   }
 
   // Overview
@@ -274,7 +286,7 @@ export async function executeGetStatistics(input: GetStatisticsInput): Promise<s
   output += `- **history_available** (derived): ${historyAvailable} - ${formatCount(codesWithAppliedAmendments)} of ${formatCount(codesInScope)} codes have any applied amendment\n`;
   output += `\n`;
 
-  if (country_code) {
+  if (country_code !== undefined) {
     output += `> Scope note: \`consolidated_codes\`, \`code_article_versions\` and\n`;
     output += `> \`amendment_applications\` carry no country column, so the counters in this section\n`;
     output += `> cover every registered code and are NOT narrowed by \`country_code\`.\n`;
@@ -337,7 +349,8 @@ All counts are formatted with thousands separators (en-US), e.g. 1,136,605.
 Currently supports data from Russia (Phase 1). Multi-country statistics planned for Phase 2.
 
 Args:
-  country_code: Optional country code to filter statistics (ISO 3166-1 alpha-2, e.g., "RU", "US")
+  country_code: Optional country code to filter statistics (ISO 3166-1 alpha-2, two letters, e.g., "RU").
+    A code law7 does not hold is refused ("## Unknown country_code") instead of reporting every country.
   include_vector_stats: Include vector database statistics (default: true)
 
 Examples:
@@ -351,7 +364,8 @@ Examples:
     properties: {
       country_code: {
         type: 'string',
-        description: 'Filter statistics by country code (ISO 3166-1 alpha-2, e.g., "RU", "US")',
+        description: 'Filter statistics by country code (ISO 3166-1 alpha-2, two letters, case-insensitive, e.g., "RU")',
+        pattern: COUNTRY_CODE_PATTERN,
       },
       include_vector_stats: {
         type: 'boolean',
