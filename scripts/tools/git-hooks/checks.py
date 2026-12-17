@@ -14,13 +14,13 @@ Private data, in any entry point: a public IP address in a network context (URL
 host, host:port, ip=/host= assignment), an e-mail address outside the allowlist,
 an API key, token or private key header, a home path that carries a user name, a
 SNILS number with a valid check number, and every term of the local denylist. A
-diff is also refused when it adds or changes a signature or certificate file by
-name ([signature_files] in config.toml), and when its added binary files or the
-base64 or PEM blocks of its added lines contain the DER encoding of an object
+diff is also refused when it adds or changes a signature, certificate or key file
+by name ([signature_files] in config.toml), and when its added binary files or the
+base64, PEM or hex blocks of its added lines contain the DER encoding of an object
 identifier listed under [binary] (certificate attributes that hold a personal
-identifier). Commit messages are checked in addition for
-Cyrillic, a bare #N reference and the Conventional Commits header; a long body and
-a quoted person only warn. With --style-warnings (CI, a pull request from a fork)
+identifier). Commit messages are checked in addition for Cyrillic, a bare #N
+reference and the Conventional Commits header; a long body and a quoted person only
+warn. With --style-warnings (CI, a pull request from a fork)
 those style rules warn too, and only private data refuses (see STYLE_RULES).
 
 Everything specific to a project lives in config.toml next to this file (or the
@@ -350,9 +350,10 @@ def find_home_paths(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
             yield HOME, m.group(0)
 
 
-# A SNILS (Russian individual insurance account number) as it is written: NNN-NNN-NNN CC.
-# Only a valid check number counts, so article and phone-like numbers pass.
-SNILS = re.compile(r"(?<![\d-])(\d{3})-(\d{3})-(\d{3}) (\d{2})(?![\d-])")
+# A SNILS (Russian individual insurance account number) as it is written: NNN-NNN-NNN CC,
+# or NNN-NNN-NNN-CC. Only a valid check number counts, so article and phone-like numbers
+# pass.
+SNILS = re.compile(r"(?<![\d-])(\d{3})-(\d{3})-(\d{3})[ -](\d{2})(?![\d-])")
 
 
 def snils_check_number(digits: str) -> int:
@@ -403,29 +404,46 @@ def der_oid(dotted: str) -> bytes:
     return bytes([0x06, len(body)]) + bytes(body)
 
 
-# A long run of base64 (a PEM body, a bare base64 signature), line breaks allowed.
-BASE64_RUN = re.compile(rb"[A-Za-z0-9+/=\r\n]{128,}")
+# A long run of base64 (a PEM body, a bare base64 signature), line breaks allowed. Padding
+# only at its end: "=" inside a run would stop the decoder there, so two blocks in a row or
+# an unquoted sig=<base64> must be two runs.
+BASE64_RUN = re.compile(rb"[A-Za-z0-9+/\r\n]{126,}={0,2}")
+# A long run of hex (a certificate as a hex string, a hex dump), at least 32 bytes, its
+# pairs optionally separated by one space or colon. A sha256 digest alone is decoded too,
+# but holds no marker; the short markers written out in code and tests are not runs.
+HEX_RUN = re.compile(rb"(?:[0-9A-Fa-f]{2}[ :]?){32,}")
 
 
 def _decoded_blocks(data: bytes) -> Iterable[bytes]:
     yield data
     for m in BASE64_RUN.finditer(data):
-        compact = b"".join(m.group(0).split())
-        compact = compact[: len(compact) - len(compact) % 4]
-        try:
-            yield base64.b64decode(compact)
-        except (binascii.Error, ValueError):
-            continue
+        compact = b"".join(m.group(0).split()).rstrip(b"=")
+        # The run may start with characters glued to the block (a word, a path): try each
+        # of the four alignments; at most one is the block's own.
+        for start in range(4):
+            chunk = compact[start:]
+            chunk = chunk[: len(chunk) - len(chunk) % 4]
+            try:
+                yield base64.b64decode(chunk)
+            except (binascii.Error, ValueError):
+                continue
+    for m in HEX_RUN.finditer(data):
+        compact = m.group(0).replace(b" ", b"").replace(b":", b"")
+        for start in (0, 1):  # a hex word glued in front shifts the pairs by one digit
+            chunk = compact[start:]
+            yield bytes.fromhex(chunk[: len(chunk) - len(chunk) % 2].decode("ascii"))
 
 
 def scan_blob(where: str, data: bytes, ctx: Context) -> list[Finding]:
     """Certificate attributes that hold a personal identifier, found by the DER encoding of
-    their object identifiers in `data` or in a base64 block inside it (a PEM or base64
-    signature, a certificate). A byte search: no certificate parser is needed."""
+    their object identifiers in `data` or in a base64 or hex block inside it (a PEM or
+    base64 signature, a certificate, a hex string). A byte search: no certificate parser is
+    needed."""
+    blocks = list(_decoded_blocks(data))
     found: list[Finding] = []
     for oid, label in ctx.config.refuse_oids:
         needle = der_oid(oid)
-        if any(needle in block for block in _decoded_blocks(data)):
+        if any(needle in block for block in blocks):
             found.append(Finding(where, f"certificate {label}", oid))
     return found
 

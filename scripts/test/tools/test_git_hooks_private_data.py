@@ -433,7 +433,7 @@ def test_a_wrong_check_number_or_another_shape_passes(nine):
     number = snils(nine)
     wrong = number[:-2] + f"{(int(number[-2:]) + 1) % 100:02d}"
     assert kinds("signer " + wrong) == []
-    assert kinds("signer " + number.replace(" ", "-")) == []  # not the SNILS shape
+    assert kinds("signer " + number.replace(" ", "")) == []  # not the SNILS shape
     assert kinds("signer " + number.replace("-", "")) == []
     assert kinds("signer 1" + number) == []  # part of a longer number
 
@@ -458,6 +458,7 @@ def test_the_identifier_oids_live_in_the_config():
     assert dict(CONFIG.refuse_oids) == {
         "1.2.643.100.3": "SNILS attribute",
         "1.2.643.3.131.1.1": "INN attribute",
+        "1.2.643.100.5": "OGRNIP attribute",
         "1.2.840.113549.1.9.1": "e-mail attribute",
     }
 
@@ -481,6 +482,7 @@ def binary_diff(path: str) -> str:
     [
         ("1.2.643.100.3", "SNILS attribute"),
         ("1.2.643.3.131.1.1", "INN attribute"),
+        ("1.2.643.100.5", "OGRNIP attribute"),
         ("1.2.840.113549.1.9.1", "e-mail attribute"),
     ],
 )
@@ -547,6 +549,11 @@ def test_signature_file_rules_live_in_the_config():
         "*.cer",
         "*.crt",
         "*.der",
+        "*.pem",
+        "*.pfx",
+        "*.p12",
+        "*.key",
+        "*.jks",
     }
     assert CONFIG.signature_file_allow == ("scripts/test/fixtures/synthetic/*",)
 
@@ -559,7 +566,10 @@ def test_an_unreadable_binary_file_is_a_setup_error():
 def test_base64_of_a_certificate_in_added_text_lines_is_refused():
     pem = base64.encodebytes(certificate_like("1.2.643.100.3") * 12).decode("ascii")
     diff = diff_of("docs/cert.pem", "-----BEGIN CERTIFICATE-----", *pem.splitlines())
-    assert [f.kind for f in checks.scan_diff(diff, ctx())] == ["certificate SNILS attribute"]
+    assert sorted(f.kind for f in checks.scan_diff(diff, ctx())) == [
+        "certificate SNILS attribute",
+        checks.SIGNATURE_FILE,  # a .pem is refused by name too
+    ]
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
@@ -581,3 +591,86 @@ def test_pre_commit_refuses_a_binary_certificate_with_a_snils_oid(tmp_path, monk
     by_name = git("commit", "-m", "test: add a signature")
     assert by_name.returncode != 0 and "signature or certificate file" in by_name.stderr
     assert accepted.returncode == 0, accepted.stderr
+
+
+# ------------------------------------------------ review of PR 165: encodings and shapes
+
+
+def snils_dashed(nine: str) -> str:
+    """The same SNILS with a hyphen before the check number: NNN-NNN-NNN-CC."""
+    return snils(nine)[:-3] + "-" + snils(nine)[-2:]
+
+
+@pytest.mark.parametrize("nine", ["112233445", "987654321", "000111222"])
+def test_a_snils_with_a_hyphen_before_the_check_number_is_refused(nine):
+    assert kinds("signer " + snils_dashed(nine)) == ["SNILS"]
+    wrong = snils_dashed(nine)[:-2] + f"{(int(snils_dashed(nine)[-2:]) + 1) % 100:02d}"
+    assert kinds("signer " + wrong) == []  # the check number still guards
+    assert kinds("signer " + snils_dashed(nine) + "-1") == []  # part of a longer number
+
+
+def _one_diff_finding(*lines: str) -> list[str]:
+    return [f.kind for f in checks.scan_diff(diff_of("docs/a.md", *lines), ctx())]
+
+
+def test_a_base64_certificate_after_a_padded_block_is_refused():
+    clean = certificate_like("2.5.4.10") * 8
+    first = base64.b64encode(clean + b"\x01" * ((1 - len(clean)) % 3))  # ends "=="
+    assert first.endswith(b"==")
+    second = base64.b64encode(certificate_like("1.2.643.100.3") * 8)
+    found = _one_diff_finding((first + second).decode("ascii"))
+    assert found == ["certificate SNILS attribute"]
+    # the same two blocks on one line, separated by a space, too
+    assert _one_diff_finding((first + b" " + second).decode("ascii")) == found
+
+
+@pytest.mark.parametrize("prefix", ["sig=", "signature=", "x", "ab/", "base64,"])
+def test_a_base64_certificate_glued_to_a_prefix_is_refused(prefix):
+    block = base64.b64encode(certificate_like("1.2.643.100.3") * 8).decode("ascii")
+    assert _one_diff_finding(prefix + block) == ["certificate SNILS attribute"]
+
+
+@pytest.mark.parametrize(
+    "encode",
+    [
+        pytest.param(lambda der: der.hex(), id="lower"),
+        pytest.param(lambda der: der.hex().upper(), id="upper"),
+        pytest.param(lambda der: der.hex(" "), id="spaced"),
+        pytest.param(lambda der: der.hex(":").upper(), id="colons"),
+        pytest.param(lambda der: '{"cert": "' + der.hex() + '"}', id="json"),
+        pytest.param(lambda der: "f" + der.hex(), id="odd-offset"),
+    ],
+)
+@pytest.mark.parametrize(
+    "oid,label",
+    [("1.2.643.100.3", "SNILS attribute"), ("1.2.840.113549.1.9.1", "e-mail attribute")],
+)
+def test_a_hex_certificate_is_refused(encode, oid, label):
+    text = encode(certificate_like(oid) * 4)
+    assert _one_diff_finding(text) == [f"certificate {label}"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "sha256 " + "0123456789abcdef" * 4,  # a sha256 hex digest
+        "commit " + "89abcdef01" * 4,  # a git SHA
+        "sha512 " + "fedcba9876543210" * 8,  # 128 hex digits
+        "oid " + checks.der_oid("1.2.643.100.3").hex(),  # the marker alone, short
+        " ".join(["0123456789abcdef" * 4] * 6),  # many digests in a row
+        "MIIB" + "A" * 300,  # base64 that decodes to nothing personal
+    ],
+)
+def test_hex_digests_and_short_markers_pass(line):
+    assert _one_diff_finding(line) == []
+
+
+@pytest.mark.parametrize("ext", ["pem", "pfx", "p12", "key", "jks", "PEM"])
+def test_key_and_certificate_container_files_are_refused_by_name(ext):
+    path = f"docs/x.{ext}"
+    clean = certificate_like("2.5.4.10")
+    found = checks.scan_diff(binary_diff(path), ctx(), read_file=lambda p: clean)
+    assert [(f.where, f.kind) for f in found] == [(f"{path} (file name)", checks.SIGNATURE_FILE)]
+    # a name that only contains the extension passes
+    other = "docs/pem-notes.md"
+    assert checks.signature_file_findings(other, ctx()) == []
