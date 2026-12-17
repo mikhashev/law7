@@ -50,10 +50,12 @@
 
 # Raw official responses (XML, JSON, HTML exactly as the source served them) go
 # in a fixtures/official/ directory and are stored byte for byte: no line-ending
-# conversion on any platform, so their sha256 survives checkout. Nothing lives
-# there yet: scripts/samples/ and scripts/test/fixtures/ hold no response whose
-# bytes are known to match what the source served (see docs/SCOPE.md), so they
-# are derived text under the default rule above.
+# conversion on any platform, so their sha256 survives checkout. The first are
+# in scripts/test/fixtures/official/, each listed with its source URI, retrieval
+# time and sha256 in the MANIFEST.md there. scripts/samples/ and the rest of
+# scripts/test/fixtures/ hold no response whose bytes are known to match what
+# the source served (see docs/SCOPE.md), so they are derived text under the
+# default rule above.
 **/fixtures/official/** -text
 
 # Git hooks are POSIX shell scripts: a CR after the shebang stops them from running,
