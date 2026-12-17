@@ -35,6 +35,7 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Fixed
 
+- The base code importer no longer loses a code's stored articles when saving the new ones fails: it checks every article first, then deletes and inserts in one transaction that rolls back on any error. A failed or incomplete save is reported as `error` with the counts found and saved instead of `success`, a multi-part code succeeds only when all its parts do, and `import_base_code.py` exits with status 1 when any requested code was not imported ([#169](https://github.com/mikhashev/law7/issues/169)).
 - Article lookups no longer turn a JSON number such as `12.10` into article `12.1`: a fractional number is rejected with a request to send the dotted article number as a string (`"12.10"`); whole numbers such as `105` still work ([#76](https://github.com/mikhashev/law7/pull/76)).
 - The base code importer records the correct founding act for Civil Code parts two to four, Tax Code parts one and two and the Criminal Code, and fetches four codes from pravo.gov.ru that it used to skip. This applies to new imports; existing rows are not rewritten ([#77](https://github.com/mikhashev/law7/pull/77)).
 - The base code importer has the pravo.gov.ru identifiers of five more codes (APK_RF, GRK_RF, UIK_RF, VZK_RF, VDK_RF) ([#79](https://github.com/mikhashev/law7/pull/79)).

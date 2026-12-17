@@ -135,6 +135,8 @@ uv run python scripts/import/import_base_code.py --help
 | `--list` | List all available codes |
 | `--verbose` | Enable verbose logging |
 
+**Replacing a code's articles**: every parsed article is checked first (number, text and title present, no value longer than its column). The stored rows of the code are then deleted and the new ones inserted in one transaction, which commits only when the number of unique article numbers stored equals the number parsed. Any failure rolls it back and leaves the previous articles in place. The delete covers every row of the `code_id` in `code_article_versions`, whatever its `version_date`, so a re-import also removes versions written by consolidation (issue #169 leaves open whether it should keep them). A code, or a part of a multi-part code, whose save failed is reported with status `error`, the counts found and saved, and the reason; the script then exits with status 1 (0 when every requested code imported, and for `--list` and `--help`).
+
 **Independence Note**: This step is completely independent from Steps 2-3.
 It can be run anytime, even in parallel.
 
