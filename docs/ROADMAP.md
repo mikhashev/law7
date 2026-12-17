@@ -42,6 +42,8 @@ Russia is the first jurisdiction (`Phase 1` proof of concept), not the whole pro
 
 Prove the first hop of the provenance chain — `official artifact -> stored bytes -> signature / hash -> signed manifest -> independent verification` — before attempting full consolidation.
 
+**Open work:** issues labelled [`stage-3-provenance`](https://github.com/mikhashev/law7/issues?q=is%3Aopen+label%3Astage-3-provenance).
+
 1. **Canonical bytes rule & determinism:** Add `.gitattributes` (LF, UTF-8 without BOM), pin extractor output normalization, and add a determinism test ("run twice -> identical bytes") before recording the first hashes. *(Maintainer-led.)*
 2. **Provenance schema migration:** Take the next free migration number in `docker/postgres/migrations/` (checking open PRs as well) to add per-document provenance fields: `source_sha256`, `source_retrieved_at`, `source_bytes_len`, raw `.sig` bytes + `sig_sha256`, per-document signature status (`content_bound`, `chain_validation: not_performed`, `signer_authority: observed`), `verifier_id@version`, and retention of both versions on replacement publications (*"Взамен разосланного"*, where the portal replaces a file while keeping the original publication metadata). Never infer signature status from `eo_number` prefix. *(Design / maintainer-led.)*
 3. **Detached GOST signature verifier (`verify_sig.py`) & sample backfill:** Define signature-verification statuses in [GLOSSARY.md](GLOSSARY.md), implement a pure-Python CAdES-BES verifier normalizing all three portal encodings (DER, base64, non-standard PEM) with offline fixtures, and capture a stratified 10,000-document backfill starting from the oldest regional publications first.
@@ -54,6 +56,8 @@ Prove the first hop of the provenance chain — `official artifact -> stored byt
 ### Stage 4 — Consolidation Experiment (GK RF Part 1, then NK RF Part 1 + KAS_RF)
 
 Measure where automated consolidation succeeds and where it breaks, rather than pretending full automation exists. Order: **verify stored data first (`4-A1`), close base-code and schema gaps, then test the engine on today (`4-A2`) and measure point-in-time `2015-01-01` (`4-B`)**.
+
+**Open work:** issues labelled [`stage-4-consolidation`](https://github.com/mikhashev/law7/issues?q=is%3Aopen+label%3Astage-4-consolidation).
 
 1. **Stage 4-A1 (stored-data check):** Compare stored Civil Code Part 1 (`GK_RF`) current text against the official current wording (`actual.pravo.gov.ru`, noting its 01.07.2022 consolidated-channel window) so text errors and date-stamp errors are separated before testing consolidation.
 2. **Complete & clean base code coverage:**
@@ -76,6 +80,8 @@ Measure where automated consolidation succeeds and where it breaks, rather than 
 
 ### Stage 6 — Standards & Adapter Contract
 
+**Open work (country adapter contract):** epic [issue #120](https://github.com/mikhashev/law7/issues/120) and issues labelled [`country-adapters`](https://github.com/mikhashev/law7/issues?q=is%3Aopen+label%3Acountry-adapters).
+
 1. **Canonical identifiers & Akoma Ntoso export:** Add ELI/AKN-style URIs alongside private `code_id` keys and export consolidated code versions as XSD-valid Akoma Ntoso XML (laying the foundation for structured cross-references between articles, laws, and court practice).
 2. **Country adapter contract:** Finalize the jurisdiction adapter interface (including per-adapter `anchor_horizon`) in an ADR based on Russia and the `legalize-uk` verification experience.
 
@@ -91,6 +97,8 @@ Measure where automated consolidation succeeds and where it breaks, rather than 
 ## Phase 2: Global Multi-Country Layer *(Planned)*
 
 See [docs/VISION.md](VISION.md) for the long-term global architecture.
+
+**Open work (country adapters):** epic [issue #120](https://github.com/mikhashev/law7/issues/120) and issues labelled [`country-adapters`](https://github.com/mikhashev/law7/issues?q=is%3Aopen+label%3Acountry-adapters).
 
 1. **Second full country adapter:** Select and implement a second jurisdiction that offers an official point-in-time oracle, an open API, and an open text license (candidates: Austria RIS, UK `legislation.gov.uk`, Canada).
 2. **Distributed verification & mirrors:** Independent third-party mirrors verifying signed manifests and official hashes across jurisdictions.
