@@ -116,7 +116,10 @@ function parseAllowedHosts(value: string | undefined): string[] | undefined {
  *
  * HOST defaults to 127.0.0.1. A HOST that is not loopback makes the server
  * reachable from other machines, so it is accepted only together with
- * ALLOWED_HOSTS and HTTP_AUTH_TOKEN; otherwise this throws HttpConfigError.
+ * ALLOWED_HOSTS and HTTP_AUTH_TOKEN. A name in ALLOWED_HOSTS other than
+ * localhost, 127.0.0.1 or [::1] also requires HTTP_AUTH_TOKEN, whatever HOST
+ * is. HTTP_AUTH_TOKEN is trimmed and must not contain whitespace. Any
+ * violation throws HttpConfigError.
  */
 export function resolveHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig {
   const host = nonBlank(env.HOST) ?? DEFAULT_HOST;
@@ -124,6 +127,15 @@ export function resolveHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpCon
   const allowedHosts = parseAllowedHosts(env.ALLOWED_HOSTS);
   const authToken = nonBlank(env.HTTP_AUTH_TOKEN);
   const includeIngest = env.HTTP_ENABLE_INGEST === '1';
+
+  // A token with whitespace inside could never match `Bearer <token>`, so
+  // every request would get 401; refuse it instead of starting a dead server.
+  if (authToken && /\s/.test(authToken)) {
+    throw new HttpConfigError(
+      'HTTP_AUTH_TOKEN contains whitespace, so no Authorization header could ever match it. ' +
+        'Use a token without spaces, tabs or line breaks, for example the output of `openssl rand -hex 32`.'
+    );
+  }
 
   if (!isLoopbackHost(host)) {
     const missing: string[] = [];
@@ -140,6 +152,19 @@ export function resolveHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpCon
           'See docs/SETUP.md, "HTTP transport (optional)".'
       );
     }
+  }
+
+  // A public name in ALLOWED_HOSTS means requests arrive from other machines
+  // (typically through a reverse proxy on this machine), even when HOST is
+  // loopback, so the token is required there too.
+  const publicNames = (allowedHosts ?? []).filter((name) => !LOOPBACK_HOST_NAMES.includes(name));
+  if (publicNames.length > 0 && !authToken) {
+    throw new HttpConfigError(
+      `ALLOWED_HOSTS lists ${publicNames.join(', ')}, which is not a loopback name, so requests ` +
+        'can come from other machines (for example through a reverse proxy). Set HTTP_AUTH_TOKEN ' +
+        'as well, or list only localhost, 127.0.0.1 and [::1]. ' +
+        'See docs/SETUP.md, "HTTP transport (optional)".'
+    );
   }
 
   return {
@@ -214,6 +239,7 @@ export function createHttpApp(httpConfig: HttpConfig): HttpApp {
       return;
     }
 
+    let sessionId: string | undefined;
     try {
       // Create SSE transport with POST endpoint. Its own DNS-rebinding check
       // pins the session to the exact Host the stream was opened with, so a
@@ -222,24 +248,30 @@ export function createHttpApp(httpConfig: HttpConfig): HttpApp {
         enableDnsRebindingProtection: true,
         allowedHosts: [streamHost],
       });
-      const sessionId = transport.sessionId;
+      const id = transport.sessionId;
+      sessionId = id;
 
       // Store transport for later message handling
-      transports.set(sessionId, transport);
+      transports.set(id, transport);
 
       // Clean up transport on close
       transport.onclose = () => {
-        console.error(`[HTTP] SSE transport closed for session ${sessionId}`);
-        transports.delete(sessionId);
+        console.error(`[HTTP] SSE transport closed for session ${id}`);
+        transports.delete(id);
       };
 
       // Create and connect MCP server to this transport
       const server = createServer({ includeIngest: httpConfig.includeIngest });
       await server.connect(transport);
 
-      console.error(`[HTTP] SSE stream established for session ${sessionId}`);
+      console.error(`[HTTP] SSE stream established for session ${id}`);
     } catch (error) {
       console.error('[HTTP] Error establishing SSE stream:', error);
+      // If connect() failed before the transport started, its close handler
+      // never fires, so drop the session here or the map keeps it forever.
+      if (sessionId !== undefined) {
+        transports.delete(sessionId);
+      }
       if (!res.headersSent) {
         res.statusCode = 500;
         res.end('Error establishing SSE stream');

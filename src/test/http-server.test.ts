@@ -12,6 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 
 vi.mock('../db/postgres.js', () => ({
   query: vi.fn().mockResolvedValue([]),
@@ -70,16 +71,24 @@ const clients: Client[] = [];
 
 /** Start the app on an ephemeral port on 127.0.0.1 and return the port. */
 async function start(httpConfig: HttpConfig): Promise<number> {
-  const { app, closeAllTransports } = createHttpApp(httpConfig);
+  return (await startApp(httpConfig)).port;
+}
+
+/** Like `start`, but also return the app's map of active SSE sessions. */
+async function startApp(
+  httpConfig: HttpConfig
+): Promise<{ port: number; transports: Map<string, unknown> }> {
+  const { app, closeAllTransports, transports } = createHttpApp(httpConfig);
   const server = await new Promise<http.Server>((resolve, reject) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
     s.on('error', reject);
   });
   running.push({ server, closeAllTransports });
-  return (server.address() as AddressInfo).port;
+  return { port: (server.address() as AddressInfo).port, transports };
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const client of clients.splice(0)) {
     await client.close().catch(() => undefined);
   }
@@ -215,6 +224,43 @@ describe('HTTP config resolution', () => {
 
   it('refuses a non-loopback HOST with neither', () => {
     expect(() => resolveHttpConfig({ HOST: '192.168.1.10' })).toThrow(/ALLOWED_HOSTS.*HTTP_AUTH_TOKEN/s);
+  });
+
+  it.each([
+    ['HOST=127.0.0.1', { HOST: '127.0.0.1', ALLOWED_HOSTS: 'law7.example.org' }],
+    ['HOST unset', { ALLOWED_HOSTS: 'localhost,law7.example.org' }],
+  ])('refuses a public ALLOWED_HOSTS name without HTTP_AUTH_TOKEN (%s)', (_label, env) => {
+    expect(() => resolveHttpConfig(env)).toThrow(/HTTP_AUTH_TOKEN/);
+  });
+
+  it('accepts a public ALLOWED_HOSTS name on a loopback HOST with HTTP_AUTH_TOKEN', () => {
+    const resolved = resolveHttpConfig({
+      HOST: '127.0.0.1',
+      ALLOWED_HOSTS: 'law7.example.org',
+      HTTP_AUTH_TOKEN: TOKEN,
+    });
+    expect(resolved.allowedHosts).toEqual(['law7.example.org']);
+    expect(resolved.authToken).toBe(TOKEN);
+  });
+
+  it.each(['localhost', '127.0.0.1,[::1]'])(
+    'starts without a token when ALLOWED_HOSTS=%s lists only loopback names',
+    (allowed) => {
+      const resolved = resolveHttpConfig({ HOST: '127.0.0.1', ALLOWED_HOSTS: allowed });
+      expect(resolved.authToken).toBeUndefined();
+    }
+  );
+
+  it.each([
+    ['a space', 'abc def'],
+    ['a tab', 'abc\tdef'],
+    ['a newline', 'abc\ndef'],
+  ])('refuses an HTTP_AUTH_TOKEN with %s inside', (_label, token) => {
+    expect(() => resolveHttpConfig({ HTTP_AUTH_TOKEN: token })).toThrow(/HTTP_AUTH_TOKEN/);
+  });
+
+  it('trims spaces around HTTP_AUTH_TOKEN', () => {
+    expect(resolveHttpConfig({ HTTP_AUTH_TOKEN: ` ${TOKEN} ` }).authToken).toBe(TOKEN);
   });
 
   it('refuses a non-loopback HOST whose token is only whitespace', () => {
@@ -354,6 +400,15 @@ describe('HTTP bearer token', () => {
     expect(res.status).toBe(200);
   });
 
+  it('accepts the right token when HTTP_AUTH_TOKEN had spaces around it', async () => {
+    const port = await start(resolveHttpConfig({ HTTP_AUTH_TOKEN: `  ${TOKEN} ` }));
+    const res = await rawRequest(port, {
+      path: '/sse',
+      headers: { Host: `127.0.0.1:${port}`, Authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(200);
+  });
+
   it('accepts the right token with a lower-case scheme', async () => {
     const port = await startWithToken();
     const res = await rawRequest(port, {
@@ -375,6 +430,39 @@ describe('HTTP bearer token', () => {
     const client = await sseClient(port, TOKEN);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toContain('get-law');
+  });
+});
+
+describe('HTTP SSE session bookkeeping', () => {
+  it('removes the session when connecting the MCP server fails', async () => {
+    const { port, transports } = await startApp(resolveHttpConfig({}));
+    vi.spyOn(Server.prototype, 'connect').mockRejectedValueOnce(new Error('connect failed'));
+
+    const res = await rawRequest(port, { path: '/sse', headers: { Host: `127.0.0.1:${port}` } });
+
+    expect(res.status).toBe(500);
+    expect(transports.size).toBe(0);
+    const health = await rawRequest(port, { path: '/health', headers: { Host: `127.0.0.1:${port}` } });
+    expect(JSON.parse(health.body).activeSessions).toBe(0);
+  });
+
+  it('keeps a session whose MCP server connected', async () => {
+    const { port, transports } = await startApp(resolveHttpConfig({}));
+    const stream = await openSse(port, { Host: `127.0.0.1:${port}` });
+    try {
+      expect(transports.size).toBe(1);
+    } finally {
+      stream.close();
+    }
+  });
+
+  it('serves a session after a failed one', async () => {
+    const port = await start(resolveHttpConfig({}));
+    vi.spyOn(Server.prototype, 'connect').mockRejectedValueOnce(new Error('connect failed'));
+    const failed = await rawRequest(port, { path: '/sse', headers: { Host: `127.0.0.1:${port}` } });
+    const next = await rawRequest(port, { path: '/sse', headers: { Host: `127.0.0.1:${port}` } });
+    expect(failed.status).toBe(500);
+    expect(next.status).toBe(200);
   });
 });
 
