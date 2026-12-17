@@ -67,7 +67,14 @@ uv run python scripts/tools/ci/check_pytest.py
 
 (`check_tsc.py` and `check_vitest.py` use only the Python standard library and also run with plain `python` if you are only working on `src/`.)
 
-If you edit [docs/GLOSSARY.md](docs/GLOSSARY.md), also run its shape checker:
+Besides these gates, a separate job, **Hygiene**, runs on every pull request and every push to `main`, over the commits the event brings (history already on `main` is not re-checked). It fails on any refusal; warnings are printed only:
+
+- the private-data check of the [commit hooks](#commit-hooks-private-data-and-commit-messages) over the pull request's diff (`git diff <base>...<head> | checks.py diff -`), using the same `checks.py`;
+- the commit-message check over every commit in the pull request (`checks.py log <base>..<head>`);
+- [gitleaks](https://github.com/gitleaks/gitleaks) over the same commits, a release binary pinned by version and sha256 in `ci.yml`, with `.gitleaks.toml` when the repository has one;
+- `scripts/tools/check_glossary.py` on `docs/GLOSSARY.md`.
+
+Findings are masked (gitleaks with `--redact`), so a secret is not printed into the public log. If you edit [docs/GLOSSARY.md](docs/GLOSSARY.md), run its shape checker before pushing:
 
 ```bash
 uv run python scripts/tools/check_glossary.py docs/GLOSSARY.md
@@ -114,7 +121,7 @@ If you change article import or article lookup, also replay the [article and edi
 
 ### Commit Hooks (Private Data and Commit Messages)
 
-The repository is public, and a commit message cannot be fixed by a later commit. Two local hooks in `scripts/tools/git-hooks/` check a commit before it exists. Enable them once per clone:
+The repository is public, and a commit message cannot be fixed by a later commit. Two local hooks in `scripts/tools/git-hooks/` check a commit before it exists. CI runs the same checks on every pull request (the Hygiene job under [CI Gates](#ci-gates-what-github-actions-checks)), so the hooks are a convenience: they refuse a commit before it is made and pushed, where CI can only refuse the pull request after. Enable them once per clone:
 
 ```bash
 git config core.hooksPath scripts/tools/git-hooks
@@ -133,7 +140,7 @@ python scripts/tools/git-hooks/checks.py log origin/main..HEAD      # its commit
 
 **Local denylist.** Names no pattern can know (people, places, unrelated local projects) go in an untracked file: one term per line, `#` for comments, matched case-insensitively; a line `person: NAME` only adds `NAME` to the quoted-name warning. The default file is `info/private-denylist` inside the repository's git directory (`.git/info/private-denylist` in an ordinary clone, shared by its worktrees), where it can never be committed; set the environment variable `PRIVATE_DENYLIST` to use another file. The check refuses to run with a denylist that git tracks.
 
-**Escape hatch.** `git commit --no-verify` skips both hooks. Use it deliberately and say so in the pull request. It does not settle a false positive in a file: CI runs a test that checks the whole tracked tree as if it were added today, and it still fails. Fix the pattern in `checks.py` or the setting in `config.toml` instead, with a test.
+**Escape hatch.** `git commit --no-verify` skips both hooks locally. Use it deliberately and say so in the pull request. It does not skip CI: the Hygiene job runs the same checks over the pull request, and a test checks the whole tracked tree as if it were added today. A false positive is settled by fixing the pattern in `checks.py` or the setting in `config.toml`, with a test; a refused commit message, by rewriting the commit before the merge.
 
 ## AI-Assisted Development
 

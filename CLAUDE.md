@@ -41,7 +41,7 @@ uv run pytest scripts/        # Run pytest directly
 
 # Bare `uv run ruff check scripts/` fails against the tracked baseline; use the CI gates in AGENTS.md
 
-# Local documentation check (not run by .github/workflows/ci.yml)
+# Documentation check (also run in CI by the Hygiene job)
 python scripts/tools/check_glossary.py
 ```
 
@@ -248,7 +248,7 @@ Environment variables (see `.env.example` and `docker/.env.example`):
 - **TypeScript**: Strict mode enabled; tested with Vitest (`src/test/`)
 - **Python**: Black formatter (line-length 100), Ruff linter; tested with pytest (`scripts/test/`)
 - **CI Gates** (`.github/workflows/ci.yml`): see [AGENTS.md](AGENTS.md) and [scripts/tools/ci/README.md](scripts/tools/ci/README.md)
-- **Local Doc Check** (manual): `scripts/tools/check_glossary.py`
+- **Hygiene job** (`.github/workflows/ci.yml`, every PR and push to `main`): the commit-hook checks (`scripts/tools/git-hooks/checks.py diff` and `log`) over the PR's diff and commit messages, pinned gitleaks over its commits, and `scripts/tools/check_glossary.py`; see [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Commits**: Conventional Commits format (see [CONTRIBUTING.md](CONTRIBUTING.md))
 
 ## AI-Assisted Development
