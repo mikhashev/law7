@@ -106,7 +106,7 @@ If you change article import or article lookup, also replay the [article and edi
 ## Commits and Pull Requests
 
 - **Workflow:** fork the repository, create a feature/fix branch from `main`, run the checks above, and open a pull request against `main`.
-- **Write in English** using **Conventional Commits**: `<type>(<scope>): <description>` (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`). The `commit-msg` hook reads the same list from `scripts/tools/git-hooks/config.toml`, and a test keeps the two equal.
+- **Write in English** using **Conventional Commits**: `<type>(<scope>): <description>` (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`). The `commit-msg` hook reads the same list from `scripts/tools/git-hooks/config.toml`, and a test keeps the two equal.
 - Write explicit references (`issue #12`, `PR #12`) rather than bare `#12`, so commit history remains unambiguous outside GitHub's UI.
 - **Keep each pull request focused on a single problem.** Split unrelated changes into separate PRs so each can be reviewed and merged independently.
 - **No private data** in code, tests, fixtures, or commit messages (no credentials, tokens, real personal paths, or live `.env` values).
