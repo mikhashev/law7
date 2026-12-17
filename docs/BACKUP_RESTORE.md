@@ -312,7 +312,7 @@ Every migration, what it does, whether it is idempotent, whether `init.sql` alre
 
 ### 1. Schema and `consolidated_codes` Founding-Act Alignment (Recommended for All Restores)
 
-These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`), and `014`, which needs `013`, adds the reason of a signature check:
+These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for the opt-in drift comparison in `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`), and `014`, which needs `013`, adds the reason of a signature check:
 
 - `docker/postgres/migrations/003_consolidated_codes_official_acts.sql` — verified founding acts, dates, and official URLs for all registered codes
 - `docker/postgres/migrations/004_consolidated_codes_referents.sql` — explicit `official_url_kind`, `official_text_eo_number`, and `ips_document_type` referents
