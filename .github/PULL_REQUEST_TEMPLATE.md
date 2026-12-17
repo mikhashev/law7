@@ -11,7 +11,8 @@ Briefly describe the changes you have made.
 
 ## Related Issue
 
-Fixes # (issue)
+<!-- Write "Fixes #N" to close an issue on merge, or "issue #N" / "PR #N" for a plain reference. A bare #N is refused in commit messages. -->
+Fixes #
 
 ## Checklist
 
@@ -21,6 +22,7 @@ Fixes # (issue)
 - [ ] Node CI gates pass (`python scripts/tools/ci/check_tsc.py` and `python scripts/tools/ci/check_vitest.py`)
 - [ ] Python CI gates pass (`uv run python scripts/tools/ci/check_ruff.py` and `uv run python scripts/tools/ci/check_pytest.py`)
 - [ ] Every claim in this PR description (test counts, legal citations, DB row checks) was verified directly
+- [ ] My commits went through the commit hooks (`git config core.hooksPath scripts/tools/git-hooks`), without `--no-verify`; CI runs the same checks
 
 ## Testing
 
