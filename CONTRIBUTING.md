@@ -7,6 +7,7 @@ Thanks for contributing to Law7. This page explains how to propose, verify, and 
 - **Small fixes** (a bug, a typo, a broken link, a missing test): fork the repository, create a branch from `main`, and open a pull request directly against `main`.
 - **Anything larger** (a new feature, a database migration, a change to MCP tool output contracts, a new dependency): open an [issue](https://github.com/mikhashev/law7/issues) first so scope and design are agreed before you write the code.
 - **Looking for something to work on?** Read [docs/ROADMAP.md](docs/ROADMAP.md) (especially *What We Are NOT Doing Right Now*) and check open issues labelled [`good first issue`](https://github.com/mikhashev/law7/labels/good%20first%20issue) or [`help wanted`](https://github.com/mikhashev/law7/labels/help%20wanted).
+- **Proposing a new country?** Open an issue with the [Country proposal](.github/ISSUE_TEMPLATE/country_proposal.md) template. Proposals are research about official sources only for now; code pull requests for a new country open once the gates in [issue #120](https://github.com/mikhashev/law7/issues/120) are met (see [docs/ROADMAP.md](docs/ROADMAP.md), *What We Are NOT Doing Right Now*).
 - **Security problems:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 
 ## How the Project Thinks
