@@ -52,6 +52,7 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Development
 
+- The commit hook also refuses a SNILS number, signature and certificate files outside the synthetic fixtures, and files that carry the SNILS, INN or e-mail certificate attribute; AGENTS.md and CONTRIBUTING.md add the rule *Personal data in official artifacts* ([issue #104](https://github.com/mikhashev/law7/issues/104)).
 - Commit hooks for private data and commit messages (`git config core.hooksPath scripts/tools/git-hooks`) ([#133](https://github.com/mikhashev/law7/pull/133)), and a CI *Hygiene* job that runs the same checks, gitleaks and the glossary checker on every pull request ([#137](https://github.com/mikhashev/law7/pull/137)); commit-message style only warns for fork pull requests ([#156](https://github.com/mikhashev/law7/pull/156)).
 - `scripts/tools/text_leakcheck.py` checks an issue or pull request text before it is posted ([#140](https://github.com/mikhashev/law7/pull/140)).
 - `.gitattributes` and the canonical bytes rule for derived text (`scripts/core/canonical_bytes.py`) ([#132](https://github.com/mikhashev/law7/pull/132)).

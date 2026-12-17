@@ -4,6 +4,7 @@ Every private sample is assembled at run time: written out literally, this file
 would be refused by the very hook it tests.
 """
 
+import base64
 import importlib.util
 import shutil
 import subprocess
@@ -396,12 +397,187 @@ def test_the_tracked_tree_passes_as_if_added_today():
     found = []
     for path in filter(None, listed.split("\0")):
         file = REPO_ROOT / path
-        if not file.is_file() or checks.is_skipped(path, CONFIG):
+        if not file.is_file():
+            continue
+        if checks.is_skipped(path, CONFIG):
+            found += checks.signature_file_findings(path, ctx())
+            found += checks.scan_blob(path, file.read_bytes(), ctx())
             continue
         found += checks.scan_lines([(f"{path} (file name)", path)], ctx())
+        found += checks.signature_file_findings(path, ctx())
         data = file.read_bytes()
+        found += checks.scan_blob(path, data, ctx())  # every file, skip list or not
         if b"\0" in data[:8000]:
             continue
         lines = data.decode("utf-8", errors="replace").splitlines()
         found += checks.scan_lines(((f"{path}:{n}", t) for n, t in enumerate(lines, 1)), ctx())
     assert [f.masked() for f in found] == []
+
+
+# ------------------------------------------------- personal identifiers (issue #104)
+
+
+def snils(nine: str) -> str:
+    """A SNILS with a valid check number, assembled at run time (never written out)."""
+    check = checks.snils_check_number(nine)
+    return f"{nine[:3]}-{nine[3:6]}-{nine[6:]} {check:02d}"
+
+
+@pytest.mark.parametrize("nine", ["112233445", "987654321", "000111222", "123456789"])
+def test_a_snils_with_a_valid_check_number_is_refused(nine):
+    assert kinds("signer " + snils(nine)) == ["SNILS"]
+
+
+@pytest.mark.parametrize("nine", ["112233445", "987654321"])
+def test_a_wrong_check_number_or_another_shape_passes(nine):
+    number = snils(nine)
+    wrong = number[:-2] + f"{(int(number[-2:]) + 1) % 100:02d}"
+    assert kinds("signer " + wrong) == []
+    assert kinds("signer " + number.replace(" ", "-")) == []  # not the SNILS shape
+    assert kinds("signer " + number.replace("-", "")) == []
+    assert kinds("signer 1" + number) == []  # part of a longer number
+
+
+def test_snils_check_numbers_follow_the_modulo_101_rule():
+    assert checks.snils_check_number("000000001") == 1  # weight 1
+    assert checks.snils_check_number("100000000") == 9  # weight 9
+    assert checks.snils_check_number("999999999") == 405 % 101  # 405 -> 1
+    assert checks.snils_check_number("111111111") == 45
+    assert checks.snils_check_number("222222223") == 91  # total 91, below 100
+    assert checks.snils_check_number("311111111") == 63  # 27 + 36
+
+
+def test_oid_der_encodings():
+    assert checks.der_oid("1.2.643.100.3").hex() == "06052a85036403"
+    assert checks.der_oid("1.2.643.3.131.1.1").hex() == "06082a85030381030101"
+    assert checks.der_oid("2.5.4.3").hex() == "0603550403"
+    assert checks.der_oid("1.2.840.113549.1.9.1").hex() == "06092a864886f70d010901"
+
+
+def test_the_identifier_oids_live_in_the_config():
+    assert dict(CONFIG.refuse_oids) == {
+        "1.2.643.100.3": "SNILS attribute",
+        "1.2.643.3.131.1.1": "INN attribute",
+        "1.2.840.113549.1.9.1": "e-mail attribute",
+    }
+
+
+def certificate_like(oid: str) -> bytes:
+    """DER-shaped bytes that hold an attribute of the given OID (no real certificate)."""
+    value = b"\x12\x0b" + b"0" * 11
+    atv = checks.der_oid(oid) + value
+    return b"\x30\x82\x01\x00" + b"\x31" + bytes([len(atv) + 2]) + b"\x30" + bytes([len(atv)]) + atv
+
+
+def binary_diff(path: str) -> str:
+    return (
+        f"diff --git a/{path} b/{path}\nnew file mode 100644\nindex 0000000..1111111\n"
+        f"Binary files /dev/null and b/{path} differ\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "oid,label",
+    [
+        ("1.2.643.100.3", "SNILS attribute"),
+        ("1.2.643.3.131.1.1", "INN attribute"),
+        ("1.2.840.113549.1.9.1", "e-mail attribute"),
+    ],
+)
+@pytest.mark.parametrize(
+    "encode",
+    [
+        pytest.param(lambda der: der, id="der"),
+        pytest.param(lambda der: base64.b64encode(der * 12), id="base64"),
+        pytest.param(
+            lambda der: b"----- BEGIN PKCS7 SIGNED -----\r\n"
+            + base64.encodebytes(der * 12).replace(b"\n", b"\r\n")
+            + b"----- END PKCS7 SIGNED -----\r\n",
+            id="portal-pem",
+        ),
+    ],
+)
+def test_an_added_binary_file_with_a_personal_identifier_oid_is_refused(oid, label, encode):
+    data = encode(certificate_like(oid))
+    path = "scripts/test/fixtures/synthetic/x.bin"  # allowed by name, still searched
+    found = checks.scan_diff(binary_diff(path), ctx(), read_file=lambda p: data)
+    assert [(f.where, f.kind) for f in found] == [(f"{path} (binary)", f"certificate {label}")]
+
+
+def test_a_binary_file_without_those_oids_passes():
+    data = certificate_like("2.5.4.10") * 20
+    assert checks.scan_diff(binary_diff("a.bin"), ctx(), read_file=lambda p: data) == []
+    # a signature attribute OID that only shares the PKCS #9 prefix with e-mail passes
+    near = certificate_like("1.2.840.113549.1.9.4") * 20
+    assert checks.scan_diff(binary_diff("a.bin"), ctx(), read_file=lambda p: near) == []
+
+
+@pytest.mark.parametrize("ext", ["sig", "p7s", "p7m", "cer", "crt", "der", "SIG"])
+@pytest.mark.parametrize(
+    "folder", ["scripts/test/fixtures/official", "scripts/samples", "docs", "scripts/test/fixtures"]
+)
+def test_a_signature_or_certificate_file_is_refused_by_name(ext, folder):
+    path = f"{folder}/x.{ext}"
+    clean = certificate_like("2.5.4.10")
+    found = checks.scan_diff(binary_diff(path), ctx(), read_file=lambda p: clean)
+    assert [(f.where, f.kind) for f in found] == [(f"{path} (file name)", checks.SIGNATURE_FILE)]
+
+
+def test_a_signature_file_added_as_text_is_refused_by_name_too():
+    found = checks.scan_diff(diff_of("docs/a.p7s", "MIIB"), ctx())
+    assert [f.kind for f in found] == [checks.SIGNATURE_FILE]
+
+
+def test_the_synthetic_fixture_directory_is_allowed_by_name_only():
+    path = "scripts/test/fixtures/synthetic/new.sig"
+    clean = certificate_like("2.5.4.10")
+    assert checks.scan_diff(binary_diff(path), ctx(), read_file=lambda p: clean) == []
+    nested = "scripts/test/fixtures/synthetic_extra/new.sig"  # a look-alike folder is not
+    assert checks.scan_diff(binary_diff(nested), ctx(), read_file=lambda p: clean)
+    personal = certificate_like("1.2.643.100.3")
+    found = checks.scan_diff(binary_diff(path), ctx(), read_file=lambda p: personal)
+    assert [f.kind for f in found] == ["certificate SNILS attribute"]
+
+
+def test_signature_file_rules_live_in_the_config():
+    assert set(CONFIG.signature_file_globs) == {
+        "*.sig",
+        "*.p7s",
+        "*.p7m",
+        "*.cer",
+        "*.crt",
+        "*.der",
+    }
+    assert CONFIG.signature_file_allow == ("scripts/test/fixtures/synthetic/*",)
+
+
+def test_an_unreadable_binary_file_is_a_setup_error():
+    with pytest.raises(checks.SetupError):
+        checks.scan_diff(binary_diff("a.sig"), ctx(), read_file=lambda p: None)
+
+
+def test_base64_of_a_certificate_in_added_text_lines_is_refused():
+    pem = base64.encodebytes(certificate_like("1.2.643.100.3") * 12).decode("ascii")
+    diff = diff_of("docs/cert.pem", "-----BEGIN CERTIFICATE-----", *pem.splitlines())
+    assert [f.kind for f in checks.scan_diff(diff, ctx())] == ["certificate SNILS attribute"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_pre_commit_refuses_a_binary_certificate_with_a_snils_oid(tmp_path, monkeypatch):
+    monkeypatch.setenv(CONFIG.denylist_env, str(tmp_path / "absent.txt"))
+    git = _git_repo(tmp_path)
+    git("config", "core.hooksPath", str(HOOKS))
+    (tmp_path / "a.bin").write_bytes(b"\0" + certificate_like("1.2.643.100.3"))
+    git("add", "a.bin")
+    refused = git("commit", "-m", "test: add a blob")
+    assert refused.returncode != 0
+    assert "certificate SNILS attribute" in refused.stderr
+    (tmp_path / "a.bin").write_bytes(b"\0" + certificate_like("2.5.4.10"))
+    git("add", "a.bin")
+    accepted = git("commit", "-m", "test: add a blob")
+    assert accepted.returncode == 0, accepted.stderr
+    (tmp_path / "b.sig").write_bytes(b"\0" + certificate_like("2.5.4.10"))
+    git("add", "b.sig")
+    by_name = git("commit", "-m", "test: add a signature")
+    assert by_name.returncode != 0 and "signature or certificate file" in by_name.stderr
+    assert accepted.returncode == 0, accepted.stderr

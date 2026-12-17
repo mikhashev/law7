@@ -12,8 +12,13 @@ setup error. Findings are printed masked, so the output can go to a public log.
 
 Private data, in any entry point: a public IP address in a network context (URL
 host, host:port, ip=/host= assignment), an e-mail address outside the allowlist,
-an API key, token or private key header, a home path that carries a user name, and
-every term of the local denylist. Commit messages are checked in addition for
+an API key, token or private key header, a home path that carries a user name, a
+SNILS number with a valid check number, and every term of the local denylist. A
+diff is also refused when it adds or changes a signature or certificate file by
+name ([signature_files] in config.toml), and when its added binary files or the
+base64 or PEM blocks of its added lines contain the DER encoding of an object
+identifier listed under [binary] (certificate attributes that hold a personal
+identifier). Commit messages are checked in addition for
 Cyrillic, a bare #N reference and the Conventional Commits header; a long body and
 a quoted person only warn. With --style-warnings (CI, a pull request from a fork)
 those style rules warn too, and only private data refuses (see STYLE_RULES).
@@ -31,6 +36,8 @@ take it. A check that needs more patterns passes its own detectors (functions
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import enum
 import fnmatch
 import ipaddress
@@ -64,6 +71,9 @@ class Config:
     denylist_default: str = ""
     message_types: tuple[str, ...] = ()
     body_max_lines: int = 15
+    refuse_oids: tuple[tuple[str, str], ...] = ()
+    signature_file_globs: tuple[str, ...] = ()
+    signature_file_allow: tuple[str, ...] = ()
 
 
 def _lower_set(values: Iterable[str]) -> frozenset[str]:
@@ -88,6 +98,9 @@ def load_config(path: Path | None = None) -> Config:
         denylist_default=denylist.get("default", ""),
         message_types=tuple(message.get("types", [])),
         body_max_lines=int(message.get("body_max_lines", Config.body_max_lines)),
+        refuse_oids=tuple(sorted(raw.get("binary", {}).get("refuse_oids", {}).items())),
+        signature_file_globs=tuple(raw.get("signature_files", {}).get("refuse", [])),
+        signature_file_allow=tuple(raw.get("signature_files", {}).get("allow", [])),
     )
 
 
@@ -337,6 +350,28 @@ def find_home_paths(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
             yield HOME, m.group(0)
 
 
+# A SNILS (Russian individual insurance account number) as it is written: NNN-NNN-NNN CC.
+# Only a valid check number counts, so article and phone-like numbers pass.
+SNILS = re.compile(r"(?<![\d-])(\d{3})-(\d{3})-(\d{3}) (\d{2})(?![\d-])")
+
+
+def snils_check_number(digits: str) -> int:
+    """The check number of the nine SNILS digits (weights 9 to 1, then modulo 101)."""
+    total = sum(int(d) * w for d, w in zip(digits, range(9, 0, -1)))
+    if total < 100:
+        return total
+    if total in (100, 101):
+        return 0
+    rest = total % 101
+    return 0 if rest == 100 else rest
+
+
+def find_snils(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    for m in SNILS.finditer(line):
+        if snils_check_number(m.group(1) + m.group(2) + m.group(3)) == int(m.group(4)):
+            yield "SNILS", m.group(0)
+
+
 def find_denylisted(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
     folded = line.casefold()
     for term in ctx.denylist.terms:
@@ -349,8 +384,50 @@ DETECTORS: tuple[Detector, ...] = (
     find_emails,
     find_keys,
     find_home_paths,
+    find_snils,
     find_denylisted,
 )
+
+
+def der_oid(dotted: str) -> bytes:
+    """The DER encoding (tag, length, value) of an object identifier."""
+    arcs = [int(a) for a in dotted.split(".")]
+    body = bytearray([40 * arcs[0] + arcs[1]])
+    for arc in arcs[2:]:
+        chunk = [arc & 0x7F]
+        arc >>= 7
+        while arc:
+            chunk.append(0x80 | (arc & 0x7F))
+            arc >>= 7
+        body.extend(reversed(chunk))
+    return bytes([0x06, len(body)]) + bytes(body)
+
+
+# A long run of base64 (a PEM body, a bare base64 signature), line breaks allowed.
+BASE64_RUN = re.compile(rb"[A-Za-z0-9+/=\r\n]{128,}")
+
+
+def _decoded_blocks(data: bytes) -> Iterable[bytes]:
+    yield data
+    for m in BASE64_RUN.finditer(data):
+        compact = b"".join(m.group(0).split())
+        compact = compact[: len(compact) - len(compact) % 4]
+        try:
+            yield base64.b64decode(compact)
+        except (binascii.Error, ValueError):
+            continue
+
+
+def scan_blob(where: str, data: bytes, ctx: Context) -> list[Finding]:
+    """Certificate attributes that hold a personal identifier, found by the DER encoding of
+    their object identifiers in `data` or in a base64 block inside it (a PEM or base64
+    signature, a certificate). A byte search: no certificate parser is needed."""
+    found: list[Finding] = []
+    for oid, label in ctx.config.refuse_oids:
+        needle = der_oid(oid)
+        if any(needle in block for block in _decoded_blocks(data)):
+            found.append(Finding(where, f"certificate {label}", oid))
+    return found
 
 
 def scan_lines(
@@ -444,9 +521,42 @@ def new_paths(diff: str) -> list[str]:
     return out
 
 
-def scan_diff(diff: str, ctx: Context, detectors: Sequence[Detector] = DETECTORS) -> list[Finding]:
+SIGNATURE_FILE = "signature or certificate file"
+
+
+def signature_file_findings(path: str, ctx: Context) -> list[Finding]:
+    """A signature or certificate file by its name, outside the allowed directory."""
+    name = path.rsplit("/", 1)[-1].lower()
+    if not any(fnmatch.fnmatchcase(name, g) for g in ctx.config.signature_file_globs):
+        return []
+    if any(fnmatch.fnmatchcase(path, g) for g in ctx.config.signature_file_allow):
+        return []
+    return [Finding(f"{path} (file name)", SIGNATURE_FILE, name.rsplit(".", 1)[-1])]
+
+
+BINARY = re.compile(r"^Binary files (?:a/.+|/dev/null) and b/(.+) differ$")
+
+
+def binary_paths(diff: str) -> list[str]:
+    """Files a unified diff adds or changes whose content git shows only as binary."""
+    out: list[str] = []
+    for raw in diff.split("\n"):
+        m = BINARY.match(raw.rstrip("\r"))
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def scan_diff(
+    diff: str,
+    ctx: Context,
+    detectors: Sequence[Detector] = DETECTORS,
+    read_file: Callable[[str], bytes | None] | None = None,
+) -> list[Finding]:
     """Findings in the paths a unified diff creates and in the lines it adds, skipped
-    files left out."""
+    files left out; and certificate identifiers in the added lines and, through
+    `read_file`, in the added binary files. The skip list does not apply to the
+    identifier search: a raw fixture is exactly where a real certificate would go."""
     paths = (
         (f"{path} (file name)", path)
         for path in new_paths(diff)
@@ -457,7 +567,22 @@ def scan_diff(diff: str, ctx: Context, detectors: Sequence[Detector] = DETECTORS
         for path, number, text in added_lines(diff)
         if path != "/dev/null" and not is_skipped(path, ctx.config)
     )
-    return scan_lines(paths, ctx, detectors) + scan_lines(lines, ctx, detectors)
+    found = scan_lines(paths, ctx, detectors) + scan_lines(lines, ctx, detectors)
+    per_file: dict[str, list[str]] = {}
+    for path, _, text in added_lines(diff):
+        if path != "/dev/null":
+            per_file.setdefault(path, []).append(text)
+    for path, texts in per_file.items():
+        found += scan_blob(f"{path} (added lines)", "\n".join(texts).encode("utf-8"), ctx)
+    touched = new_paths(diff) + list(per_file) + binary_paths(diff)
+    for path in dict.fromkeys(p for p in touched if p != "/dev/null"):
+        found += signature_file_findings(path, ctx)
+    for path in binary_paths(diff):
+        data = read_file(path) if read_file is not None else None
+        if data is None:
+            raise SetupError(f"cannot read the added binary file {path} to check it")
+        found += scan_blob(f"{path} (binary)", data, ctx)
+    return found
 
 
 def staged_diff() -> str:
@@ -721,9 +846,24 @@ def _private_hint() -> str:
     )
 
 
+def staged_file(path: str) -> bytes | None:
+    """The staged (index) content of `path`."""
+    found = subprocess.run(["git", "show", f":{path}"], capture_output=True)
+    return found.stdout if found.returncode == 0 else None
+
+
+def work_tree_file(path: str) -> bytes | None:
+    """`path` in the work tree (a diff read from a file or stdin, as CI passes it)."""
+    top = _git(["rev-parse", "--show-toplevel"])
+    root = Path(top.stdout.strip()) if top.returncode == 0 else Path.cwd()
+    file = root / path
+    return file.read_bytes() if file.is_file() else None
+
+
 def run_diff(args: argparse.Namespace, ctx: Context) -> int:
-    diff = staged_diff() if args.staged or args.source is None else _read(args.source)
-    found = scan_diff(diff, ctx)
+    staged = args.staged or args.source is None
+    diff = staged_diff() if staged else _read(args.source)
+    found = scan_diff(diff, ctx, read_file=staged_file if staged else work_tree_file)
     if found:
         _print_findings(
             "private-data check: refused - the change adds what must not be public:",
