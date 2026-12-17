@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -125,3 +126,32 @@ def test_014_replaces_the_013_comment_instead_of_editing_013(body: str, column: 
 def test_the_restore_documents_name_014(document: str):
     assert "014_signature_check_reason.sql" in (ROOT / document).read_text(encoding="utf-8")
 
+
+def _scope_section_1_4() -> str:
+    text = (ROOT / "docs" / "SCOPE.md").read_text(encoding="utf-8")
+    start = text.index("### 1.4 Signature check statuses")
+    return text[start : text.index("\n## ", start)]
+
+
+def test_scope_defines_every_reason_014_assigns(body: str):
+    """SCOPE.md 1.4 owns the reason values, so each one 014 writes is defined there."""
+    update = re.search(r"UPDATE signature_checks\s+SET (.*?);", helpers._strip_comments(body), re.S)
+    assigned = set(re.findall(r"'([a-z_]+)'", update.group(1))) - {"content_bound"}
+    assert assigned == {"not_recorded", "signature_not_served"}
+    section = _scope_section_1_4()
+    for reason in assigned:
+        assert f"`{reason}`" in section, reason
+
+
+def test_scope_defines_every_reason_the_verifier_names():
+    if "verify_sig" not in sys.modules:
+        path = ROOT / "scripts" / "tools" / "provenance" / "verify_sig.py"
+        spec = importlib.util.spec_from_file_location("verify_sig", path)
+        sys.modules["verify_sig"] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules["verify_sig"])
+    vs = sys.modules["verify_sig"]
+    reasons = {v for k, v in vars(vs).items() if k.startswith("REASON_")}
+    section = _scope_section_1_4()
+    assert reasons and all(f"`{r}`" in section for r in reasons), sorted(
+        r for r in reasons if f"`{r}`" not in section
+    )
