@@ -69,14 +69,14 @@ Measure where automated consolidation succeeds and where it breaks, rather than 
 ### Stage 5 — Freshness as a Contract
 
 1. **Fix historical date-range filtering in `initial_sync.py`:** `--start-date` / `--end-date` currently do not filter API pagination (which walks newest-to-oldest across all pages), affecting both Stage 4-B backfills and incremental sync.
-2. Run scheduled incremental sync (`initial_sync` / `content_sync`) with a recorded sync log exposed by `get-statistics` (replacing `sync_log: none`).
+2. Run scheduled incremental sync (`initial_sync` / `content_sync`) targeting `< 24 hours` lag after official publication for federal acts, with a recorded sync log exposed by `get-statistics` (replacing `sync_log: none`).
 3. Catch up the corpus gap since the frozen snapshot documented in [SCOPE.md](SCOPE.md) and publish a refreshed public database backup with SHA-256 and signed manifest, updating [SCOPE.md](SCOPE.md) and [BACKUP_RESTORE.md](BACKUP_RESTORE.md) from measured output.
 
 ---
 
 ### Stage 6 — Standards & Adapter Contract
 
-1. **Canonical identifiers & Akoma Ntoso export:** Add ELI/AKN-style URIs alongside private `code_id` keys and export consolidated code versions as XSD-valid Akoma Ntoso XML.
+1. **Canonical identifiers & Akoma Ntoso export:** Add ELI/AKN-style URIs alongside private `code_id` keys and export consolidated code versions as XSD-valid Akoma Ntoso XML (laying the foundation for structured cross-references between articles, laws, and court practice).
 2. **Country adapter contract:** Finalize the jurisdiction adapter interface (including per-adapter `anchor_horizon`) in an ADR based on Russia and the `legalize-uk` verification experience.
 
 ---

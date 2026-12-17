@@ -30,9 +30,9 @@ If applicable, add screenshots to help explain your problem.
 ## Environment
 
 - OS: [e.g. Windows, macOS, Linux]
-- Law7 version: [e.g. 0.1.0]
-- Node.js version: [e.g. 18.x]
-- Python version: [e.g. 3.11]
+- Law7 version: [e.g. 0.1.0 or commit SHA]
+- Node.js version: [e.g. 22.12+ / 24.x]
+- Python version: [e.g. 3.11.5+ / 3.12]
 - Docker version (if applicable):
 
 ## Additional Context

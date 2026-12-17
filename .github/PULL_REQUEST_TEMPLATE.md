@@ -15,13 +15,12 @@ Fixes # (issue)
 
 ## Checklist
 
-- [ ] My code follows the style guidelines of this project
+- [ ] My code follows the style guidelines in [CONTRIBUTING.md](https://github.com/mikhashev/law7/blob/main/CONTRIBUTING.md)
 - [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation
-- [ ] My changes generate no new warnings
-- [ ] I have tested my changes locally
-- [ ] I have updated the CHANGELOG (if applicable)
+- [ ] I have updated relevant documentation (and verified `docs/GLOSSARY.md` with `scripts/tools/check_glossary.py` if docs changed)
+- [ ] Node CI gates pass (`python scripts/tools/ci/check_tsc.py` and `python scripts/tools/ci/check_vitest.py`)
+- [ ] Python CI gates pass (`uv run python scripts/tools/ci/check_ruff.py` and `uv run python scripts/tools/ci/check_pytest.py`)
+- [ ] Every claim in this PR description (test counts, legal citations, DB row checks) was verified directly
 
 ## Testing
 

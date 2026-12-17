@@ -267,7 +267,7 @@ class CourtScraper(BaseScraper):
         # TODO: Implement document fetching from court portal
         raise NotImplementedError(
             "Court document fetching requires court-specific implementation. "
-            "See PHASE5_COURTS.md for implementation details."
+            "See docs/archive/PHASE5_COURTS.md for historical implementation notes."
         )
 
     async def fetch_updates(self, since: date) -> List[RawDocument]:

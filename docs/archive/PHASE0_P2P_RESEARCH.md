@@ -1,8 +1,10 @@
+> **Historical / archived document.** Written before 2026-09-14; any counts, phase names, architecture claims, or tool lists here are superseded by [SCOPE.md](../SCOPE.md) and [ROADMAP.md](../ROADMAP.md). Kept for historical context only.
+
 # Phase 0: P2P Architecture Research
 
 **Duration:** Weeks 9-11 (AFTER Phase 7)
 **Priority:** HIGH
-**Based on:** [VISION.md](../docs/VISION.md) Phase 2: Global Decentralized System
+**Based on:** [VISION.md](../VISION.md) Phase 2: Global Decentralized System
 **Status:** BLOCKED - Waiting for Phase 7 to complete
 
 ---
@@ -116,7 +118,6 @@ From user feedback:
 | **Pros** | Battle-tested, large ecosystem, matches VISION.md |
 | **Cons** | Complexity, requires IPFS daemon or gateway |
 | **Resources** | https://docs.ipfs.io/, https://libp2p.io/ |
-| **Local Repo** | `C:\Users\mike\Documents\dpc-messenger` |
 
 ### 2. D-PC Messenger (Existing Implementation)
 
@@ -129,19 +130,9 @@ From user feedback:
 | **Gossip Protocol** | Multi-hop epidemic routing (fanout=3), AES-GCM+RSA-OAEP |
 | **File Transfer** | 64KB chunks, SHA256 verification |
 | **Knowledge Commits** | Git-like versioning system |
-| **Pros** | Production-ready, local code available, battle-tested |
+| **Pros** | Production-ready, battle-tested |
 | **Cons** | Designed for messaging, adaptation needed for docs |
-| **Local Repo** | `C:\Users\mike\Documents\dpc-messenger` |
-
-**Key Files to Study:**
-- `dpc-client/core/dpc_client_core/managers/gossip_manager.py` - Epidemic gossip
-- `dpc-client/core/dpc_client_core/managers/relay_manager.py` - Volunteer relay
-- `dpc-client/core/dpc_client_core/managers/hole_punch_manager.py` - UDP hole punch
-- `dpc-client/core/dpc_client_core/connection_strategies/` - 6-tier strategies
-- `dpc-client/core/dpc_client_core/transports/gossip_connection.py` - Gossip transport
-- `dpc-client/core/dpc_client_core/consensus_manager.py` - Multi-party voting
-- `docs/KNOWLEDGE_ARCHITECTURE.md` - Knowledge commit system
-- `CLAUDE.md` - Complete architecture documentation
+| **Public Repo** | https://github.com/mikhashev/dpc-messenger |
 
 ### 3. Simpler Alternatives
 

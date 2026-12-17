@@ -16,7 +16,7 @@ Five web-research passes were run on 2026-09-14 (three primary, two sub-passes):
 
 Every GitHub project cited was checked live against the GitHub REST API on 2026-09-14; "last activity" is `pushed_at` on the default branch. Government services and standards were checked against their own sites. "Dead" = no push in more than two years. Anything that could not be confirmed is marked **(unverified)**. Nothing in this document is carried over from older law7 docs; the law7 numbers below were measured on 2026-09-14 against the live database.
 
-**law7 as measured today:** 1,136,605 documents crawled from pravo.gov.ru (snapshot dated 2026-02-11), 47,871 of them with full text, 22 consolidated codes holding 6,232 article versions, `amendment_applications` **empty** (the consolidation engine has never been run against real data), 265 test vectors in Qdrant, 13 MCP tools of which 10 work, Russia only, AGPL-3.0, development paused Feb–Sep 2026.
+**law7 as measured today:** 1,136,605 documents crawled from pravo.gov.ru (snapshot dated 2026-02-11), 47,871 of them with extracted annotation/heading text (not act bodies; see [SCOPE.md](SCOPE.md)), 22 consolidated codes holding 6,232 article versions, `amendment_applications` **empty** (the consolidation engine has never been run against real data), 265 test vectors in Qdrant, 13 MCP tools of which 10 work, Russia only, AGPL-3.0, development paused Feb–Sep 2026.
 
 **law7's six design claims**, used as the comparison axes throughout:
 

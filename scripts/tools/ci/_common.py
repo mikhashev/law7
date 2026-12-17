@@ -37,7 +37,7 @@ def run_cmd(cmd: Sequence[str], **kwargs) -> subprocess.CompletedProcess:
 # note" the headers demand without inventing a second file:
 #
 #     scripts/test/x.py::test_y
-#     # ^ broken since migration 003, see audit/PLAN stage 3
+#     # ^ broken since migration 003, see docs/ROADMAP.md Stage 3
 #
 # A plain "# ..." line is still just a comment and attaches to nothing.
 #

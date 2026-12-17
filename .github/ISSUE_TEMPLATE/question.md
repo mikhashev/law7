@@ -22,18 +22,19 @@ Help us understand your question better by providing context:
 ## Environment
 
 - OS: [e.g. Windows, macOS, Linux]
-- Law7 version: [e.g. 0.1.0]
-- Node.js version: [e.g. 18.x]
-- Python version: [e.g. 3.11]
+- Law7 version: [e.g. 0.1.0 or commit SHA]
+- Node.js version: [e.g. 22.12+ / 24.x]
+- Python version: [e.g. 3.11.5+ / 3.12]
 
 ## Related Documentation
 
 Have you checked:
-- [ ] [README.md](../README.md)
-- [ ] [docs/AI_WORKFLOW.md](../docs/AI_WORKFLOW.md)
-- [ ] [docs/DATA_PIPELINE.md](../docs/DATA_PIPELINE.md)
-- [ ] [docs/ROADMAP.md](../docs/ROADMAP.md)
-- [ ] [CONTRIBUTING.md](../CONTRIBUTING.md)
+- [ ] [README.md](https://github.com/mikhashev/law7/blob/main/README.md)
+- [ ] [docs/SCOPE.md](https://github.com/mikhashev/law7/blob/main/docs/SCOPE.md)
+- [ ] [docs/ROADMAP.md](https://github.com/mikhashev/law7/blob/main/docs/ROADMAP.md)
+- [ ] [docs/DATA_PIPELINE.md](https://github.com/mikhashev/law7/blob/main/docs/DATA_PIPELINE.md)
+- [ ] [docs/AI_WORKFLOW.md](https://github.com/mikhashev/law7/blob/main/docs/AI_WORKFLOW.md)
+- [ ] [CONTRIBUTING.md](https://github.com/mikhashev/law7/blob/main/CONTRIBUTING.md)
 - [ ] Existing issues
 
 ## Additional Context

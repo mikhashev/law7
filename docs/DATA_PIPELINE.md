@@ -588,7 +588,7 @@ uv run python scripts/scrapers_manual/test_sudrf_scraper.py
 ```
 
 **Code Reference:**
-- [scripts/country_modules/russia/scrapers/sudrf_scraper.py](scripts/country_modules/russia/scrapers/sudrf_scraper.py)
+- [scripts/country_modules/russia/scrapers/sudrf_scraper.py](../scripts/country_modules/russia/scrapers/sudrf_scraper.py)
 - Reference: [tochno-st/sudrfscraper](https://github.com/tochno-st/sudrfscraper)
 
 **Database Table:** `court_decisions`

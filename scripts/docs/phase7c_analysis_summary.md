@@ -1,3 +1,5 @@
+> **Historical naming note:** "Phase 7C" refers to an early 2026 scraper batch (see [docs/GLOSSARY.md](../../docs/GLOSSARY.md) and [docs/ROADMAP.md](../../docs/ROADMAP.md) for current Phase 1 / Stage terminology). Kept for portal research reference.
+
 # Phase 7C Portal Analysis Summary
 
 **Analysis Date:** 2026-01-27

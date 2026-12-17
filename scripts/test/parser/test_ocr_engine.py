@@ -9,7 +9,7 @@ Tests cover:
 - Error handling for OCR failures
 
 NOTE: OCR tests are skipped pending Phase 3 (Enhanced OCR Implementation).
-See docs/PHASE3_OCR.md for the OCR enhancement roadmap.
+See docs/archive/PHASE3_OCR.md (and GitHub issue #26) for the OCR evaluation notes.
 """
 
 import pytest
@@ -19,7 +19,7 @@ from io import BytesIO
 from scripts.parser.html_parser import PravoContentParser
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestOCRInitialization:
     """Tests for OCR initialization and dependency checking."""
 
@@ -51,7 +51,7 @@ class TestOCRInitialization:
         assert parser.use_ocr is False or parser.use_ocr is not None
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestFetchPdfBytes:
     """Tests for _fetch_pdf_bytes method."""
 
@@ -110,7 +110,7 @@ class TestFetchPdfBytes:
             assert result is None
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestParseWithOcr:
     """Tests for parse_with_ocr method."""
 
@@ -201,7 +201,7 @@ class TestParseWithOcr:
             assert result is None
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestOCRErrorHandling:
     """Tests for OCR error handling."""
 
@@ -254,7 +254,7 @@ class TestOCRErrorHandling:
             assert result is not None
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestOCRIntegration:
     """Tests for OCR integration with parse_document."""
 
@@ -339,7 +339,7 @@ class TestOCRIntegration:
         assert result["ocr_used"] is False
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestOCRTextExtraction:
     """Tests for text extraction in OCR."""
 
@@ -396,7 +396,7 @@ class TestOCRTextExtraction:
             assert len(result["text_hash"]) > 0
 
 
-@pytest.mark.skip(reason="OCR enhancement pending - see Phase 3 (PHASE3_OCR.md)")
+@pytest.mark.skip(reason="OCR evaluation pending - see GitHub issue #26 (docs/archive/PHASE3_OCR.md)")
 class TestOCREdgeCases:
     """Tests for OCR edge cases."""
 

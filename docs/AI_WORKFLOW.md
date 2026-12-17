@@ -390,7 +390,7 @@ When exploring new APIs or data sources:
 
 1. **Use AI to analyze API endpoints**:
    - "Analyze the pravo.gov.ru API endpoints"
-   - Reference: [scripts/docs/pravo_api_analysis.md](scripts/docs/pravo_api_analysis.md)
+   - Reference: [scripts/docs/pravo_api_analysis.md](../scripts/docs/pravo_api_analysis.md)
 
 2. **Document findings in analysis docs**:
    - Endpoint URLs and parameters
@@ -405,7 +405,7 @@ When exploring new APIs or data sources:
 
 **Key References**:
 - [docs/ROADMAP.md](ROADMAP.md) - Project priorities and implementation status
-- [scripts/docs/pravo_api_analysis.md](scripts/docs/pravo_api_analysis.md) - pravo.gov.ru API documentation
+- [scripts/docs/pravo_api_analysis.md](../scripts/docs/pravo_api_analysis.md) - pravo.gov.ru API documentation
 
 ## Creating GitHub Issues
 
@@ -538,8 +538,8 @@ The GitHub MCP server provides direct access to GitHub's API from within Claude 
 - Reading file contents from the repository
 
 **Setup:**
-The GitHub MCP server is configured in `.claude/settings.local.json` with:
-- Token: Set via environment variable or directly in config
+Configure the GitHub MCP server in your local MCP client configuration (kept gitignored):
+- Token: Set via environment variable (never commit tokens to the repository)
 - Repository: Automatically detected from git remote (`mikhashev/law7`)
 
 ### GitHub CLI (`gh`)
@@ -876,22 +876,22 @@ When working with this codebase via AI assistants:
 - The amendment_applications table provides an audit trail
 
 ### MCP Tool Development
-- Tools must handle both semantic and keyword search
-- All tools should validate input parameters
-- Error messages must be user-friendly
+- Keep `query-laws` keyword-only in Phase 1 (see [SCOPE.md](SCOPE.md) and [ROADMAP.md](ROADMAP.md))
+- All tools should validate input parameters with Zod
+- Error messages and refusals must be explicit and honest when data or history is absent
 - Tools should return structured, parseable output
 
 ## Getting Started with AI Development
 
-1. **Read the project documentation**: Start with [README.md](../README.md) and [docs/DATA_PIPELINE.md](DATA_PIPELINE.md)
+1. **Read the project documentation**: Start with [README.md](../README.md), [docs/SCOPE.md](SCOPE.md), [docs/ROADMAP.md](ROADMAP.md), and [docs/DATA_PIPELINE.md](DATA_PIPELINE.md)
 2. **Set up your environment**: Follow the installation instructions
 3. **Explore the codebase**: Use glob patterns to find relevant files
 4. **Understand the data model**: Check `docker/postgres/init.sql` for schema
-5. **Test your changes**: Always test before committing
+5. **Test your changes**: Always run the CI gate scripts before committing (see [CONTRIBUTING.md](../CONTRIBUTING.md))
 
 ## Need Help?
 
 - Open an issue for questions
 - Check existing issues for similar discussions
-- Review [docs/](docs/) for additional documentation
+- Review [docs/SCOPE.md](SCOPE.md) and [docs/ROADMAP.md](ROADMAP.md) for current scope and plans
 - Reference [CONTRIBUTING.md](../CONTRIBUTING.md) for general contribution guidelines
