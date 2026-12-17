@@ -44,10 +44,10 @@ While we strive to use official government sources (such as pravo.gov.ru, kremli
 - That our parsers correctly interpret all legal documents
 - That all amendments and changes are captured in real-time
 
-## Public Domain Status & Personal Data
+## Copyright Status & Personal Data
 
-- **Official legal acts & court decisions (Russia):** Under Article 1259(6)(1) of the Civil Code of the Russian Federation (Part 4), official documents of state bodies and courts are not objects of copyright and may be collected, stored, and redistributed with attribution to the official source (`pravo.gov.ru`, `kremlin.ru`, `government.ru`, official court portals).
-- **Personal data:** Published legal acts contain no private personal data; court decisions should preserve court-applied anonymization as published by the official source. Law7 runs locally and collects no user telemetry or personal data.
+- **Official legal acts & court decisions (Russia):** Under Article 1259(6)(1) of the Civil Code of the Russian Federation (Part 4), official documents of state bodies and courts are not objects of copyright and may be collected, stored, and redistributed; we attribute the official source (`pravo.gov.ru`, `kremlin.ru`, `government.ru`, official court portals) as project policy.
+- **Personal data:** Official acts and decisions may contain personal data (e.g., names in award or pardon decrees, Constitutional Court applicants); Law7 stores them only as published by the official source, does not enrich them, and collects no user telemetry or personal data.
 
 ## AGPL-3.0 License
 
