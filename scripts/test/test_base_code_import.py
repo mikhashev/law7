@@ -6,7 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-BaseCodeImporter = import_module("scripts.import.import_base_code").BaseCodeImporter
+module = import_module("scripts.import.import_base_code")
+BaseCodeImporter = module.BaseCodeImporter
 
 
 @pytest.mark.parametrize(
@@ -20,7 +21,9 @@ BaseCodeImporter = import_module("scripts.import.import_base_code").BaseCodeImpo
         ("UK_RF", "UK_RF", "63-ФЗ", date(1996, 6, 13)),
     ],
 )
-def test_import_attributes_each_part_to_its_own_act(code, part, act_number, act_date):
+def test_import_attributes_each_part_to_its_own_act(monkeypatch, code, part, act_number, act_date):
+    # One parsed article is below the article-count threshold (issue #171), tested elsewhere.
+    monkeypatch.setattr(module, "KNOWN_ARTICLE_COUNTS", {})
     with BaseCodeImporter() as importer:
         # Only exercise the metadata delivered to storage. No network or database.
         importer.fetch_pravo_html = Mock(return_value="fixture")

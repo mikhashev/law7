@@ -140,6 +140,17 @@ uv run python scripts/import/import_base_code.py --help
 
 **Replacing a code's articles**: every parsed article is checked first (number, text and title present, no value longer than its column). The stored rows of the code are then deleted and the new ones inserted in one transaction, which commits only when the number of unique article numbers stored equals the number parsed. Any failure rolls it back and leaves the previous articles in place. The delete covers every row of the `code_id` in `code_article_versions`, whatever its `version_date`, so a re-import also removes versions written by consolidation (issue #169 leaves open whether it should keep them). A code, or a part of a multi-part code, whose save failed is reported with status `error`, the counts found and saved, and the reason; the script then exits with status 1 (0 when every requested code imported, and for `--list` and `--help`).
 
+**Article count**: a code, or a part of one, whose parse finds fewer articles than half the expected count in `KNOWN_ARTICLE_COUNTS` (`scripts/import/import_base_code.py`) is not saved: it is reported with status `error`, the count found and the threshold, and the stored articles stay as they were. A count between the threshold and the expected count is only logged as a warning.
+
+**What the parsers keep** (issues #170 and #171). The kremlin.ru, pravo.gov.ru and government.ru parsers read only leaf blocks: a `<p>`, `<div>`, `<h3>` or `<h4>` that holds no other such block. kremlin.ru wraps all the paragraphs of a page in one unnamed `<div>`; that container is never read as text, so a page is neither repeated inside the open article nor turned into one heading. A heading is only the text of its own block, up to its first `<br>`; the rest of the block is body text. Inside an article:
+
+- no paragraph is dropped for its length;
+- no numbered paragraph is dropped for its number. When a part number skips ahead of the expected one (`1.`, a repeal note, `3.`), the kremlin parser keeps the paragraph, logs the gap and lists it under `numbering_gaps` in its parse result;
+- a part number printed as `3<sup>1</sup>.` is read as `3.1.`. kremlin.ru prints such numbers as plain digits (`31.`), and those are kept as printed;
+- an article heading followed by no body text is handled the same way by all three parsers: the article is skipped, the warning `heading without body` is logged, and its number is listed under `headings_without_body` in the parse result. An empty text could not be stored anyway.
+
+kremlin.ru splits its pages at a character count, sometimes inside a word (`инс` / `танции`) and sometimes between two words with no space left on either side (`в случае` / `исполнения`). The two cases look the same in the HTML, so the text of consecutive pages is still joined with a paragraph break.
+
 **Independence Note**: This step is completely independent from Steps 2-3.
 It can be run anytime, even in parallel.
 

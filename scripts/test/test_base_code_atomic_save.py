@@ -179,6 +179,13 @@ def _importer_with_parsed_articles(articles):
 PARSED = [_article("1"), _article("2"), _article("3")]
 
 
+@pytest.fixture(autouse=True)
+def no_expected_article_counts(monkeypatch):
+    # These tests are about the save. Three parsed articles are below the article-count
+    # threshold of every code, which has its own tests (issue #171).
+    monkeypatch.setattr(module, "KNOWN_ARTICLE_COUNTS", {})
+
+
 @pytest.mark.parametrize("code_id", ["TK_RF", "KONST_RF"])
 @pytest.mark.parametrize(
     "save,saved,reason",
