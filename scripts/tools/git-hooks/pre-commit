@@ -1,0 +1,21 @@
+#!/bin/sh
+# Refuses a commit whose added lines carry private data (checks.py diff).
+# Enable once per clone: git config core.hooksPath scripts/tools/git-hooks
+#
+# Runs under the first interpreter that starts and has tomllib (Python 3.11+):
+# python3 (Linux and macOS often have no "python"), python (the Windows installer),
+# then the Windows launcher. Each candidate is started once before it is trusted,
+# because the Microsoft Store puts a python3 stub on PATH that runs nothing.
+# Keep this file executable in the index and with LF line endings.
+here="$(dirname "$0")"
+for py in python3 python; do
+    if "$py" -c "import tomllib" >/dev/null 2>&1; then
+        exec "$py" "$here/checks.py" diff --staged
+    fi
+done
+if py -3 -c "import tomllib" >/dev/null 2>&1; then
+    exec py -3 "$here/checks.py" diff --staged
+fi
+echo "pre-commit: no Python 3.11+ found (tried python3, python, py -3); the commit was not checked." >&2
+echo "pre-commit: deliberate exception: git commit --no-verify" >&2
+exit 1

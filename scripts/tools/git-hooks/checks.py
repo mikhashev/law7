@@ -1,0 +1,471 @@
+"""Checks that keep private data out of a public repository.
+
+One engine, several entry points (standard library only, Python 3.11+):
+
+    checks.py diff [--staged | FILE | -]   lines a unified diff adds (pre-commit hook)
+    checks.py text [FILE | -]              any text, e.g. an issue or PR draft
+
+Exit status: 0 nothing refused, 1 refused, 2 usage or
+setup error. Findings are printed masked, so the output can go to a public log.
+
+Private data: a public IP address in a network context (URL
+host, host:port, ip=/host= assignment), an e-mail address outside the allowlist,
+an API key, token or private key header, a home path that carries a user name, and
+every term of the local denylist.
+
+Everything specific to a project lives in config.toml next to this file (or the
+file given with --config); this module holds no project names or values.
+Deliberate exception for a commit: git commit --no-verify.
+
+Other tools reuse the engine instead of copying it: load_config() and
+load_denylist() build a Context, and scan_text() and scan_diff() take it. A check that needs more patterns passes its own detectors (functions
+`(line, context) -> [(kind, value)]`) next to DETECTORS.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import ipaddress
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable, Sequence
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_CONFIG = HERE / "config.toml"
+
+
+# --------------------------------------------------------------------------- config
+
+
+@dataclass(frozen=True)
+class Config:
+    """Project settings; see config.toml for the meaning of each field."""
+
+    email_allow: frozenset[str] = frozenset()
+    email_allow_domains: frozenset[str] = frozenset()
+    email_allow_local_parts: frozenset[str] = frozenset()
+    ip_allow: frozenset[str] = frozenset()
+    home_allow_names: frozenset[str] = frozenset()
+    skip_globs: tuple[str, ...] = ()
+    denylist_env: str = "PRIVATE_DENYLIST"
+    denylist_default: str = ""
+
+
+def _lower_set(values: Iterable[str]) -> frozenset[str]:
+    return frozenset(v.strip().lower() for v in values if v.strip())
+
+
+def load_config(path: Path | None = None) -> Config:
+    """Read config.toml (or `path`); a missing section takes the defaults above."""
+    with open(path or DEFAULT_CONFIG, "rb") as handle:
+        raw = tomllib.load(handle)
+    email = raw.get("email", {})
+    denylist = raw.get("denylist", {})
+    return Config(
+        email_allow=_lower_set(email.get("allow", [])),
+        email_allow_domains=_lower_set(email.get("allow_domains", [])),
+        email_allow_local_parts=_lower_set(email.get("allow_local_parts", [])),
+        ip_allow=frozenset(raw.get("ip", {}).get("allow", [])),
+        home_allow_names=_lower_set(raw.get("home", {}).get("allow_names", [])),
+        skip_globs=tuple(raw.get("paths", {}).get("skip", [])),
+        denylist_env=denylist.get("env", Config.denylist_env),
+        denylist_default=denylist.get("default", ""),
+    )
+
+
+# ------------------------------------------------------------------------- denylist
+
+
+@dataclass(frozen=True)
+class Denylist:
+    """Terms refused anywhere, and names that only mark a quoted person."""
+
+    terms: tuple[str, ...] = ()
+    persons: tuple[str, ...] = ()
+
+
+class SetupError(Exception):
+    """The check cannot run as configured (exit status 2)."""
+
+
+def _git(args: Sequence[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-c", "core.quotepath=off", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+def parse_denylist(text: str) -> Denylist:
+    """One term per line; `#` starts a comment line; `person: NAME` marks a name."""
+    terms: list[str] = []
+    persons: list[str] = []
+    for line in text.splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        if entry.lower().startswith("person:"):
+            name = entry.split(":", 1)[1].strip()
+            if name:
+                persons.append(name)
+        else:
+            terms.append(entry)
+    return Denylist(tuple(terms), tuple(persons))
+
+
+def denylist_path(config: Config, cwd: Path | None = None) -> Path | None:
+    """The denylist file named by the environment, else by the config default."""
+    named = os.environ.get(config.denylist_env, "").strip() if config.denylist_env else ""
+    if named:
+        return Path(named)
+    if not config.denylist_default:
+        return None
+    default = config.denylist_default
+    if "{git_common_dir}" in default:
+        found = _git(["rev-parse", "--git-common-dir"], cwd)
+        if found.returncode != 0:
+            return None
+        common = Path(found.stdout.strip())
+        if not common.is_absolute():
+            common = (cwd or Path.cwd()) / common
+        default = default.replace("{git_common_dir}", str(common))
+    path = Path(default)
+    if not path.is_absolute():
+        top = _git(["rev-parse", "--show-toplevel"], cwd)
+        if top.returncode != 0:
+            return None
+        path = Path(top.stdout.strip()) / path
+    return path
+
+
+def _is_tracked(path: Path) -> bool:
+    """True when git tracks `path` in the repository that contains it."""
+    folder = path.resolve().parent
+    if not folder.is_dir():
+        return False
+    found = _git(["ls-files", "--error-unmatch", "--", path.name], folder)
+    return found.returncode == 0
+
+
+def load_denylist(config: Config, cwd: Path | None = None) -> Denylist:
+    """The local denylist, or an empty one when there is none.
+
+    A tracked denylist is refused (SetupError): committing it would publish
+    exactly what it is there to keep out.
+    """
+    path = denylist_path(config, cwd)
+    if path is None or not path.is_file():
+        return Denylist()
+    if _is_tracked(path):
+        raise SetupError(f"the denylist {path} is tracked by git; untrack it (git rm --cached)")
+    return parse_denylist(path.read_text(encoding="utf-8-sig"))
+
+
+# ------------------------------------------------------------------------ detectors
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One thing that must not be published: what it is and where."""
+
+    where: str
+    kind: str
+    value: str
+
+    def masked(self) -> str:
+        return f"{self.where}: {self.kind} {mask(self.value)}"
+
+
+@dataclass(frozen=True)
+class Context:
+    """What a detector may consult besides the line itself."""
+
+    config: Config = field(default_factory=Config)
+    denylist: Denylist = field(default_factory=Denylist)
+
+
+Detector = Callable[[str, Context], Iterable[tuple[str, str]]]
+
+
+def mask(value: str) -> str:
+    """Enough of a value to find it again, not enough to republish it."""
+    value = value.strip()
+    return value[:1] + "***" if len(value) <= 6 else value[:3] + "***" + value[-2:]
+
+
+_V4 = r"(\d{1,3}(?:\.\d{1,3}){3})(?!\.?\d)"
+_V6 = r"([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})"
+_KEY = r"[\w-]*(?:ip|ipv4|ipv6|host|hostname|addr|address|server|peer|remote|bind|listen|proxy)"
+_ASSIGN = _KEY + r"""["']?\s*[=:]\s*["']?"""
+# A dotted quad is an address only where the line uses it as one. Elsewhere it is a
+# version (Chrome/120.0.0.0), an article number (20.3.1.2) or an OID (2.5.4.3).
+IP_IN_CONTEXT = (
+    re.compile(r"[A-Za-z][\w+.-]*://(?:[^@/\s]*@)?" + _V4),  # URL host
+    re.compile(r"(?<![\w.])" + _V4 + r":\d{1,5}\b"),  # host:port
+    re.compile(r"@" + _V4),  # user@host
+    re.compile(r"(?i)\b" + _ASSIGN + _V4),  # ip=, host:, "server": "..."
+    re.compile(r"[A-Za-z][\w+.-]*://(?:[^@/\s]*@)?\[" + _V6 + r"\]"),  # URL host, IPv6
+    re.compile(r"(?i)\b" + _ASSIGN + _V6 + r"(?![\w:])"),  # assignment, IPv6
+)
+DOC_NETS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
+)
+
+EMAIL = re.compile(
+    r"(?<![\w.+%/-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w-])"
+)
+RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
+RESERVED_TLDS = ("example", "test", "invalid", "localhost", "local")
+
+HOME_PATH = re.compile(
+    r"(?:\b[A-Za-z]:(?:\\\\|[\\/])[Uu]sers(?:\\\\|[\\/])|(?<![\w.~])/home/|(?<![\w.~])/Users/)"
+    r"([A-Za-z0-9._-]+)"
+)
+
+KEYS = (
+    ("private key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----")),
+    ("GitHub token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}")),
+    ("GitHub token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}")),
+    ("GitLab token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    ("AWS access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
+    ("API key", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}")),
+    ("Stripe key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{20,}")),
+    ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
+    ("Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
+    ("npm token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    ("Telegram bot token", re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b")),
+)
+
+
+def _public_ip(text: str, config: Config) -> bool:
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if text in config.ip_allow or not ip.is_global or ip.is_multicast:
+        return False
+    return not any(ip.version == net.version and ip in net for net in DOC_NETS)
+
+
+def find_ip_addresses(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    seen: set[str] = set()
+    for rx in IP_IN_CONTEXT:
+        for m in rx.finditer(line):
+            value = m.group(1)
+            if value not in seen and _public_ip(value, ctx.config):
+                seen.add(value)
+                yield "public IP address", value
+
+
+def email_allowed(local: str, domain: str, config: Config) -> bool:
+    local, domain = local.lower(), domain.lower()
+    if f"{local}@{domain}" in config.email_allow or local in config.email_allow_local_parts:
+        return True
+    if domain in RESERVED_DOMAINS or domain.rsplit(".", 1)[-1] in RESERVED_TLDS:
+        return True
+    return any(domain == d or domain.endswith("." + d) for d in config.email_allow_domains)
+
+
+def find_emails(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    for m in EMAIL.finditer(line):
+        if not email_allowed(m.group(1), m.group(2), ctx.config):
+            yield "e-mail address", m.group(0)
+
+
+def find_keys(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    for kind, rx in KEYS:
+        for m in rx.finditer(line):
+            yield kind, m.group(0)
+
+
+def find_home_paths(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    for m in HOME_PATH.finditer(line):
+        if m.group(1).lower() not in ctx.config.home_allow_names:
+            yield "home path with a user name", m.group(0)
+
+
+def find_denylisted(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    folded = line.casefold()
+    for term in ctx.denylist.terms:
+        if term.casefold() in folded:
+            yield "denylist entry", term
+
+
+DETECTORS: tuple[Detector, ...] = (
+    find_ip_addresses,
+    find_emails,
+    find_keys,
+    find_home_paths,
+    find_denylisted,
+)
+
+
+def scan_lines(
+    lines: Iterable[tuple[str, str]],
+    ctx: Context,
+    detectors: Sequence[Detector] = DETECTORS,
+) -> list[Finding]:
+    """Every finding in `(where, text)` pairs, in order. Pass extra detectors to
+    widen the check (e.g. gitignored paths in an issue text) without a second engine."""
+    return [
+        Finding(where, kind, value)
+        for where, text in lines
+        for detect in detectors
+        for kind, value in detect(text, ctx)
+    ]
+
+
+def scan_text(
+    text: str, ctx: Context, where: str = "line {n}", detectors: Sequence[Detector] = DETECTORS
+) -> list[Finding]:
+    """Check every line of a text; `where` names line `n` (e.g. "draft.md:{n}")."""
+    numbered = ((where.format(n=n), line) for n, line in enumerate(text.splitlines(), start=1))
+    return scan_lines(numbered, ctx, detectors)
+
+
+# ----------------------------------------------------------------------------- diff
+
+
+def is_skipped(path: str, config: Config) -> bool:
+    """True for files whose added lines are not checked (lock files, raw fixtures)."""
+    name = path.rsplit("/", 1)[-1]
+    for pattern in config.skip_globs:
+        target = path if "/" in pattern else name
+        if fnmatch.fnmatchcase(target, pattern):
+            return True
+    return False
+
+
+def added_lines(diff: str) -> list[tuple[str, int, str]]:
+    """(path, line number, text) for every line a unified diff adds."""
+    out: list[tuple[str, int, str]] = []
+    path, number, in_hunk = "", 0, False
+    for raw in diff.split("\n"):
+        if raw.startswith("diff --git "):
+            in_hunk = False
+        elif not in_hunk and raw.startswith("+++ "):
+            target = raw[4:].rstrip("\r")
+            path = target[2:] if target.startswith("b/") else target
+        elif raw.startswith("@@"):
+            match = re.search(r"\+(\d+)", raw)
+            number, in_hunk = (int(match.group(1)) if match else 1), True
+        elif in_hunk and raw.startswith("+"):
+            out.append((path, number, raw[1:].rstrip("\r")))
+            number += 1
+        elif in_hunk and raw.startswith(" "):
+            number += 1
+    return out
+
+
+def scan_diff(diff: str, ctx: Context, detectors: Sequence[Detector] = DETECTORS) -> list[Finding]:
+    """Findings in the lines a unified diff adds, skipped files left out."""
+    lines = (
+        (f"{path}:{number}", text)
+        for path, number, text in added_lines(diff)
+        if path != "/dev/null" and not is_skipped(path, ctx.config)
+    )
+    return scan_lines(lines, ctx, detectors)
+
+
+def staged_diff() -> str:
+    """The lines the next commit adds, as `git diff --cached -U0` prints them."""
+    found = _git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"])
+    if found.returncode != 0:
+        raise SetupError(f"git diff --cached failed: {found.stderr.strip()}")
+    return found.stdout
+
+
+# ------------------------------------------------------------------------------ CLI
+
+ESCAPE = "Deliberate exception for a commit: git commit --no-verify"
+
+
+def _read(source: str) -> str:
+    if source == "-":
+        return sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    return Path(source).read_text(encoding="utf-8", errors="replace")
+
+
+def _print_findings(title: str, items: Sequence[str], hint: str) -> None:
+    print(f"{title}\n", file=sys.stderr)
+    for item in items:
+        print(f"  {item}", file=sys.stderr)
+    print(f"\n  {hint}", file=sys.stderr)
+
+
+def _private_hint() -> str:
+    return (
+        "Use a placeholder (192.0.2.1, C:\\Users\\<user>\\, someone@example.com) or describe\n"
+        f"  the value by its properties. {ESCAPE}"
+    )
+
+
+def run_diff(args: argparse.Namespace, ctx: Context) -> int:
+    diff = staged_diff() if args.staged or args.source is None else _read(args.source)
+    found = scan_diff(diff, ctx)
+    if found:
+        _print_findings(
+            "private-data check: refused - the change adds what must not be public:",
+            [f.masked() for f in found],
+            _private_hint(),
+        )
+    return 1 if found else 0
+
+
+def run_text(args: argparse.Namespace, ctx: Context) -> int:
+    source = args.source or "-"
+    name = "stdin" if source == "-" else source
+    found = scan_text(_read(source), ctx, where=name + ":{n}")
+    if found:
+        _print_findings(
+            "private-data check: refused - the text carries what must not be public:",
+            [f.masked() for f in found],
+            _private_hint(),
+        )
+    return 1 if found else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--config", type=Path, help="settings file (default: config.toml here)")
+    sub = parser.add_subparsers(dest="command", required=True)
+    diff = sub.add_parser("diff", help="lines a unified diff adds")
+    diff.add_argument("--staged", action="store_true", help="the staged change (default)")
+    diff.add_argument("source", nargs="?", help="a diff file, or - for stdin")
+    text = sub.add_parser("text", help="any text, e.g. an issue or pull request draft")
+    text.add_argument("source", nargs="?", help="a file, or - for stdin (default)")
+    return parser
+
+
+RUNNERS = {"diff": run_diff, "text": run_text}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    args = build_parser().parse_args(argv)
+    try:
+        config = load_config(args.config)
+        ctx = Context(config, load_denylist(config))
+        return RUNNERS[args.command](args, ctx)
+    except (OSError, SetupError, tomllib.TOMLDecodeError) as error:
+        print(f"checks.py: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
