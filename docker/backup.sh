@@ -375,14 +375,15 @@ main() {
     backup_postgresql
     backup_qdrant
     create_readme
-    create_archive
 
-    # Copy .env.example to backup (template only, not actual .env)
+    # Copy .env.example to backup (template only, not actual .env).
+    # Before create_archive, so the archive and its checksum include it.
     if [ -f "${SCRIPT_DIR}/../.env.example" ]; then
         cp "${SCRIPT_DIR}/../.env.example" "${BACKUP_PATH}/.env.example"
         log_info "Environment template copied."
     fi
 
+    create_archive
     show_summary
 }
 
