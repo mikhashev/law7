@@ -106,32 +106,34 @@ If you change article import or article lookup, also replay the [article and edi
 ## Commits and Pull Requests
 
 - **Workflow:** fork the repository, create a feature/fix branch from `main`, run the checks above, and open a pull request against `main`.
-- **Write in English** using **Conventional Commits**: `<type>(<scope>): <description>` (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`).
+- **Write in English** using **Conventional Commits**: `<type>(<scope>): <description>` (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`). The `commit-msg` hook reads the same list from `scripts/tools/git-hooks/config.toml`, and a test keeps the two equal.
 - Write explicit references (`issue #12`, `PR #12`) rather than bare `#12`, so commit history remains unambiguous outside GitHub's UI.
 - **Keep each pull request focused on a single problem.** Split unrelated changes into separate PRs so each can be reviewed and merged independently.
 - **No private data** in code, tests, fixtures, or commit messages (no credentials, tokens, real personal paths, or live `.env` values).
 - **No DCO sign-off is required** at this stage.
 
-### Commit Hook (Private Data)
+### Commit Hooks (Private Data and Commit Messages)
 
-The repository is public. A local hook in `scripts/tools/git-hooks/` checks a commit before it exists. Enable it once per clone:
+The repository is public, and a commit message cannot be fixed by a later commit. Two local hooks in `scripts/tools/git-hooks/` check a commit before it exists. Enable them once per clone:
 
 ```bash
 git config core.hooksPath scripts/tools/git-hooks
 ```
 
-`pre-commit` refuses a commit whose **added lines** carry private data: a public IP address used as one (URL host, `host:port`, `ip=` / `host=` assignment), an e-mail address outside the allowlist, an API key, token or private key header, a home path with a user name (`C:\Users\<name>`, `/home/<name>`, `/Users/<name>`), or a term of your local denylist. Lock files and `fixtures/official/` directories are skipped. Findings are printed masked.
+- `pre-commit` refuses a commit whose **added lines** carry private data: a public IP address used as one (URL host, `host:port`, `ip=` / `host=` assignment), an e-mail address outside the allowlist, an API key, token or private key header, a home path with a user name (`C:\Users\<name>`, `/home/<name>`, `/Users/<name>`), or a term of your local denylist. Lock files and `fixtures/official/` directories are skipped. Findings are printed masked.
+- `commit-msg` refuses Cyrillic, a bare `#N` (write `issue #N`, `PR #N` or `Fixes #N`; a squash-merge subject ending in `(#N)` passes), a subject outside the Conventional Commits types listed above, and the same private data. A long body, or a denylisted name followed by a quotation, only warns.
 
-The hook runs `scripts/tools/git-hooks/checks.py` (Python 3.11+, standard library only) under the first of `python3`, `python` and `py -3` that starts. Project settings (e-mail allowlist, skipped paths) live in `scripts/tools/git-hooks/config.toml`; the check code holds none of them. The same check runs by hand:
+Both run `scripts/tools/git-hooks/checks.py` (Python 3.11+, standard library only) under the first of `python3`, `python` and `py -3` that starts. Project settings (e-mail allowlist, commit types, skipped paths, body length) live in `scripts/tools/git-hooks/config.toml`; the check code holds none of them. The same checks run by hand:
 
 ```bash
 python scripts/tools/git-hooks/checks.py text draft.md            # an issue or PR draft
 git diff main... | python scripts/tools/git-hooks/checks.py diff -  # a whole branch
+python scripts/tools/git-hooks/checks.py log origin/main..HEAD      # its commit messages
 ```
 
-**Local denylist.** Names no pattern can know (people, places, unrelated local projects) go in an untracked file: one term per line, `#` for comments, matched case-insensitively. The default file is `info/private-denylist` inside the repository's git directory (`.git/info/private-denylist` in an ordinary clone, shared by its worktrees), where it can never be committed; set the environment variable `PRIVATE_DENYLIST` to use another file. The check refuses to run with a denylist that git tracks.
+**Local denylist.** Names no pattern can know (people, places, unrelated local projects) go in an untracked file: one term per line, `#` for comments, matched case-insensitively; a line `person: NAME` only adds `NAME` to the quoted-name warning. The default file is `info/private-denylist` inside the repository's git directory (`.git/info/private-denylist` in an ordinary clone, shared by its worktrees), where it can never be committed; set the environment variable `PRIVATE_DENYLIST` to use another file. The check refuses to run with a denylist that git tracks.
 
-**Escape hatch.** `git commit --no-verify` skips the hook. Use it deliberately, for a false positive you have looked at, and say so in the pull request.
+**Escape hatch.** `git commit --no-verify` skips both hooks. Use it deliberately, for a false positive you have looked at, and say so in the pull request.
 
 ## AI-Assisted Development
 

@@ -1,24 +1,29 @@
-"""Checks that keep private data out of a public repository.
+"""Checks that keep private data and malformed messages out of a public repository.
 
 One engine, several entry points (standard library only, Python 3.11+):
 
     checks.py diff [--staged | FILE | -]   lines a unified diff adds (pre-commit hook)
+    checks.py message FILE|-               one commit message (commit-msg hook)
+    checks.py log REVRANGE                 every commit message in a git range
     checks.py text [FILE | -]              any text, e.g. an issue or PR draft
 
-Exit status: 0 nothing refused, 1 refused, 2 usage or
+Exit status: 0 nothing refused (warnings may be printed), 1 refused, 2 usage or
 setup error. Findings are printed masked, so the output can go to a public log.
 
-Private data: a public IP address in a network context (URL
+Private data, in any entry point: a public IP address in a network context (URL
 host, host:port, ip=/host= assignment), an e-mail address outside the allowlist,
 an API key, token or private key header, a home path that carries a user name, and
-every term of the local denylist.
+every term of the local denylist. Commit messages are checked in addition for
+Cyrillic, a bare #N reference and the Conventional Commits header; a long body and
+a quoted person only warn.
 
 Everything specific to a project lives in config.toml next to this file (or the
 file given with --config); this module holds no project names or values.
 Deliberate exception for a commit: git commit --no-verify.
 
 Other tools reuse the engine instead of copying it: load_config() and
-load_denylist() build a Context, and scan_text() and scan_diff() take it. A check that needs more patterns passes its own detectors (functions
+load_denylist() build a Context, and scan_text(), scan_diff() and check_message()
+take it. A check that needs more patterns passes its own detectors (functions
 `(line, context) -> [(kind, value)]`) next to DETECTORS.
 """
 
@@ -55,6 +60,8 @@ class Config:
     skip_globs: tuple[str, ...] = ()
     denylist_env: str = "PRIVATE_DENYLIST"
     denylist_default: str = ""
+    message_types: tuple[str, ...] = ()
+    body_max_lines: int = 15
 
 
 def _lower_set(values: Iterable[str]) -> frozenset[str]:
@@ -67,6 +74,7 @@ def load_config(path: Path | None = None) -> Config:
         raw = tomllib.load(handle)
     email = raw.get("email", {})
     denylist = raw.get("denylist", {})
+    message = raw.get("message", {})
     return Config(
         email_allow=_lower_set(email.get("allow", [])),
         email_allow_domains=_lower_set(email.get("allow_domains", [])),
@@ -76,6 +84,8 @@ def load_config(path: Path | None = None) -> Config:
         skip_globs=tuple(raw.get("paths", {}).get("skip", [])),
         denylist_env=denylist.get("env", Config.denylist_env),
         denylist_default=denylist.get("default", ""),
+        message_types=tuple(message.get("types", [])),
+        body_max_lines=int(message.get("body_max_lines", Config.body_max_lines)),
     )
 
 
@@ -386,6 +396,172 @@ def staged_diff() -> str:
     return found.stdout
 
 
+# -------------------------------------------------------------------------- message
+
+SCISSORS = "# ------------------------ >8 ------------------------"
+TEMPLATE_LINES = 3
+
+CYRILLIC = re.compile(r"[Ѐ-ԯᲀ-᲏ⷠ-ⷿꙀ-ꚟ]")
+# `#N` where GitHub would link it: not inside a word, an entity (`&#38;`) or a URL.
+BARE_REF = re.compile(r"(?<![\w&/#])#(\d+)\b")
+# Words that make the `#N` right after them a named reference; a list continues one.
+NAMED_REF = re.compile(
+    r"(?i)\b(?:issues?|PRs?|pull\s+requests?|fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)"
+    r":?\s+(?:#\d+\s*(?:,|and|&|or)\s*)*$"
+)
+SQUASH_SUFFIX = re.compile(r"\(#\d+\)\"?\s*$")
+HEADER = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()\s][^()]*)\))?!?: \S")
+GIT_GENERATED = re.compile(
+    r"^(?:Merge (?:branch|branches|pull request|remote-tracking branch|tag|commit) |"
+    r"Merge [0-9a-f]{7,40} into |Revert \")"
+)
+AUTOSQUASH = re.compile(r"^(?:fixup|squash|amend)! ")
+TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*-[Bb]y: |^(?i:fixes|closes|resolves|refs):? ")
+IDENTITY_TRAILER = re.compile(
+    r"^(?i:signed-off-by|co-authored-by):\s+(?P<name>[^<>]+?)\s+<(?P<email>[^<>\s]+)>\s*$"
+)
+
+
+@dataclass
+class MessageReport:
+    """What a commit message is refused for, and what it is only warned about."""
+
+    refusals: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def stored_message(message: str) -> str:
+    """The message as git will store it, as far as a hook can know.
+
+    Below the scissors line `commit -v` puts the diff, which git drops. Git also
+    drops `#` lines written in the editor, but stores them with -m or -F, and a hook
+    cannot tell which happened: only a trailing block holding at least
+    TEMPLATE_LINES `#` lines (git's own template) is dropped. Any other `#` line is
+    checked, since letting one through could publish it.
+    """
+    message = message.split("\n" + SCISSORS)[0]
+    lines = message.splitlines()
+    start = len(lines)
+    while start > 0 and (lines[start - 1].startswith("#") or not lines[start - 1].strip()):
+        start -= 1
+    if sum(1 for line in lines[start:] if line.startswith("#")) < TEMPLATE_LINES:
+        start = len(lines)
+    return "\n".join(lines[:start]).strip("\n")
+
+
+def _header_end(subject: str) -> int:
+    match = HEADER.match(subject)
+    return match.end() - 1 if match else 0
+
+
+def bare_references(message: str) -> list[str]:
+    """Every `#N` that does not name what it refers to (issue, PR, closing keyword)."""
+    found: list[str] = []
+    for number, line in enumerate(message.splitlines(), start=1):
+        start = _header_end(line) if number == 1 else 0
+        squash = SQUASH_SUFFIX.search(line) if number == 1 else None
+        for m in BARE_REF.finditer(line):
+            if squash and m.start() == squash.start() + 1:
+                continue
+            if m.start() >= start and NAMED_REF.search(line[start : m.start()]):
+                continue
+            found.append(f"line {number}: bare #{m.group(1)}")
+    return found
+
+
+def header_problem(subject: str, types: Sequence[str]) -> str | None:
+    """Why the subject is not a Conventional Commits header, or None when it is."""
+    if GIT_GENERATED.match(subject):
+        return None
+    subject = AUTOSQUASH.sub("", subject)
+    while AUTOSQUASH.match(subject):
+        subject = AUTOSQUASH.sub("", subject)
+    if GIT_GENERATED.match(subject):
+        return None
+    match = HEADER.match(subject)
+    if not match:
+        return "line 1: not a Conventional Commits header `<type>(<scope>): <description>`"
+    if types and match.group("type") not in types:
+        return f"line 1: type `{match.group('type')}` is not one of: {', '.join(types)}"
+    return None
+
+
+def body_lines(message: str) -> int:
+    """Written lines under the subject; blank lines and trailers are not counted."""
+    lines = message.strip().splitlines()[1:]
+    return sum(1 for line in lines if line.strip() and not TRAILER.match(line))
+
+
+def quoted_persons(message: str, names: Iterable[str]) -> list[str]:
+    """Lines shaped like a transcribed chat line: a known name, then a quotation."""
+    found: list[str] = []
+    for name in names:
+        rx = re.compile(r"^\s*" + re.escape(name) + r"\b[^\n]{0,40}?[\"«“„]", re.MULTILINE)
+        for m in rx.finditer(message):
+            found.append(f"line {message[: m.start()].count(chr(10)) + 1}: {mask(name)}")
+    return found
+
+
+def private_in_message(
+    message: str, ctx: Context, identities: Iterable[tuple[str, str]] = ()
+) -> list[Finding]:
+    """Private data in the message. A sign-off or co-author trailer that is exactly the
+    commit's own author or committer (name and address) is not a finding: both are
+    already in the commit's header. Anything else on such a line is still checked."""
+    own = {(name.strip(), email.strip().lower()) for name, email in identities}
+    lines = []
+    for n, line in enumerate(message.splitlines(), start=1):
+        m = IDENTITY_TRAILER.match(line)
+        if m and (m.group("name").strip(), m.group("email").lower()) in own:
+            continue
+        lines.append((f"line {n}", line))
+    return scan_lines(lines, ctx)
+
+
+def check_message(
+    message: str, ctx: Context, identities: Iterable[tuple[str, str]] = ()
+) -> MessageReport:
+    """All rules for one commit message (`message` as the hook receives it)."""
+    text = stored_message(message)
+    report = MessageReport()
+    lines = text.splitlines()
+    if not text.strip():
+        report.refusals.append("line 1: the message is empty")
+        return report
+    for number, line in enumerate(lines, start=1):
+        if CYRILLIC.search(line):
+            report.refusals.append(f"line {number}: Cyrillic text (write the message in English)")
+    report.refusals += [f"{r} (name it: issue #N, PR #N, Fixes #N)" for r in bare_references(text)]
+    problem = header_problem(lines[0], ctx.config.message_types)
+    if problem:
+        report.refusals.append(problem)
+    report.refusals += [f.masked() for f in private_in_message(text, ctx, identities)]
+
+    count = body_lines(text)
+    if count > ctx.config.body_max_lines:
+        report.warnings.append(
+            f"the body is {count} lines (limit {ctx.config.body_max_lines}); say why in a few,"
+            " the diff and the issue carry the rest"
+        )
+    names = ctx.denylist.persons + ctx.denylist.terms
+    report.warnings += [
+        f"{w}: a name beside a quotation; attribute the decision, do not transcribe the chat"
+        for w in quoted_persons(text, names)
+    ]
+    return report
+
+
+def git_identities(cwd: Path | None = None) -> list[tuple[str, str]]:
+    """(name, e-mail) of the author and committer git will write, when it can say."""
+    out = []
+    for var in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+        found = _git(["var", var], cwd)
+        m = re.match(r"^(.*?)\s*<([^<>]*)>", found.stdout) if found.returncode == 0 else None
+        if m:
+            out.append((m.group(1), m.group(2)))
+    return out
+
+
 # ------------------------------------------------------------------------------ CLI
 
 ESCAPE = "Deliberate exception for a commit: git commit --no-verify"
@@ -436,6 +612,42 @@ def run_text(args: argparse.Namespace, ctx: Context) -> int:
     return 1 if found else 0
 
 
+def _report_message(label: str, report: MessageReport) -> None:
+    for warning in report.warnings:
+        print(f"{label}: warning: {warning}", file=sys.stderr)
+    if report.refusals:
+        _print_findings(
+            f"{label}: refused - a commit message is public and permanent:",
+            report.refusals,
+            ESCAPE,
+        )
+
+
+def run_message(args: argparse.Namespace, ctx: Context) -> int:
+    report = check_message(_read(args.file), ctx, git_identities())
+    _report_message("commit-msg check", report)
+    return 1 if report.refusals else 0
+
+
+def run_log(args: argparse.Namespace, ctx: Context) -> int:
+    fields = "%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e"
+    found = _git(["log", f"--format={fields}", args.range])
+    if found.returncode != 0:
+        raise SetupError(f"git log {args.range} failed: {found.stderr.strip()}")
+    refused = 0
+    for record in found.stdout.split("\x1e"):
+        parts = record.strip("\n").split("\x00")
+        if len(parts) != 6:
+            continue
+        sha, an, ae, cn, ce, body = parts
+        report = check_message(body, ctx, [(an, ae), (cn, ce)])
+        _report_message(f"commit {sha[:10]}", report)
+        refused += bool(report.refusals)
+    if refused:
+        print(f"\n{refused} commit message(s) refused.", file=sys.stderr)
+    return 1 if refused else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--config", type=Path, help="settings file (default: config.toml here)")
@@ -443,12 +655,16 @@ def build_parser() -> argparse.ArgumentParser:
     diff = sub.add_parser("diff", help="lines a unified diff adds")
     diff.add_argument("--staged", action="store_true", help="the staged change (default)")
     diff.add_argument("source", nargs="?", help="a diff file, or - for stdin")
+    message = sub.add_parser("message", help="one commit message")
+    message.add_argument("file", help="message file (as git passes it), or - for stdin")
+    log = sub.add_parser("log", help="every commit message in a git revision range")
+    log.add_argument("range", help="e.g. origin/main..HEAD")
     text = sub.add_parser("text", help="any text, e.g. an issue or pull request draft")
     text.add_argument("source", nargs="?", help="a file, or - for stdin (default)")
     return parser
 
 
-RUNNERS = {"diff": run_diff, "text": run_text}
+RUNNERS = {"diff": run_diff, "message": run_message, "log": run_log, "text": run_text}
 
 
 def main(argv: Sequence[str] | None = None) -> int:

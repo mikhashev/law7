@@ -282,14 +282,14 @@ def test_pre_commit_refuses_a_finding_and_accepts_a_clean_commit(tmp_path, monke
     assert accepted.returncode == 0, accepted.stderr
 
 
-@pytest.mark.parametrize("name", ["pre-commit"])
+@pytest.mark.parametrize("name", ["pre-commit", "commit-msg"])
 def test_the_launchers_are_lf_shell_scripts(name):
     raw = (HOOKS / name).read_bytes()
     assert raw.startswith(b"#!/bin/sh\n")
     assert b"\r" not in raw, "a CR after the shebang stops the hook on Linux and macOS"
 
 
-@pytest.mark.parametrize("name", ["pre-commit"])
+@pytest.mark.parametrize("name", ["pre-commit", "commit-msg"])
 def test_the_launchers_are_executable_in_the_index(name):
     if shutil.which("git") is None or not (REPO_ROOT / ".git").exists():
         pytest.skip("not a git checkout")

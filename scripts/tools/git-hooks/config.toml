@@ -1,7 +1,7 @@
-# Project settings for the commit hook in this directory (checks.py).
+# Project settings for the commit hooks in this directory (checks.py).
 #
 # checks.py holds no project-specific names or values: every one of them is here,
-# so another repository can reuse checks.py and pre-commit with its own
+# so another repository can reuse checks.py, pre-commit and commit-msg with its own
 # copy of this file. Private names never go here (this file is public): they go in
 # the untracked denylist described under [denylist].
 
@@ -41,7 +41,8 @@ skip = ["*.lock", "package-lock.json", "*/fixtures/official/*", "fixtures/offici
 
 [denylist]
 # Terms no pattern can know (people, places, unrelated local projects), one per
-# line, "#" starts a comment, matched case-insensitively as a substring.
+# line, "#" starts a comment, matched case-insensitively as a substring. A line
+# "person: NAME" adds NAME only to the quoted-person warning of the message check.
 # The file is never tracked: checks.py refuses to read a tracked one.
 # Its path comes from the environment variable named here, else from `default`
 # ("{git_common_dir}" is git's own directory, shared by all worktrees, so the
@@ -49,3 +50,9 @@ skip = ["*.lock", "package-lock.json", "*/fixtures/official/*", "fixtures/offici
 env = "PRIVATE_DENYLIST"
 default = "{git_common_dir}/info/private-denylist"
 
+[message]
+# Conventional Commits types, the list in CONTRIBUTING.md ("Commits and Pull
+# Requests"); a test keeps the two equal.
+types = ["feat", "fix", "docs", "test", "refactor", "perf", "chore"]
+# A body longer than this (trailers not counted) warns; it does not refuse.
+body_max_lines = 15
