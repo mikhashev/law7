@@ -18,7 +18,7 @@ If you discover a security vulnerability in Law7, please report it responsibly.
 - Use the vulnerability to access data without permission
 
 **Please DO:**
-- Send an email to: legoogmiha@gmail.com
+- Report it privately through GitHub: [Report a vulnerability](https://github.com/mikhashev/law7/security/advisories/new) (preferred), or send an email to: legoogmiha@gmail.com
 - Include "Security Vulnerability" in the subject line
 - Provide details about:
   - The vulnerability description

@@ -148,8 +148,9 @@ If you use AI coding assistants, see [docs/AI_WORKFLOW.md](docs/AI_WORKFLOW.md).
 
 ## Questions?
 
-- Check existing [issues](https://github.com/mikhashev/law7/issues) and [docs/](docs/).
-- Open a new [issue](https://github.com/mikhashev/law7/issues/new/choose) if anything is unclear or you want to discuss an approach before writing code.
+- Check existing [issues](https://github.com/mikhashev/law7/issues), [Discussions](https://github.com/mikhashev/law7/discussions) and [docs/](docs/).
+- Open questions and early ideas go to [Discussions](https://github.com/mikhashev/law7/discussions).
+- To agree on the approach to a concrete change before writing code, open an [issue](https://github.com/mikhashev/law7/issues/new/choose).
 
 ## Code of Conduct & License
 

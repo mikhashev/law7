@@ -418,7 +418,7 @@ When creating GitHub issues, use the templates from `.github/ISSUE_TEMPLATE/` to
 | `bug_report.md` | `[BUG]` | Report bugs or unexpected behavior | `bug` |
 | `feature_request.md` | `[FEAT]` | Suggest new features or enhancements | `enhancement` |
 | `documentation.md` | `[DOCS]` | Request documentation improvements | `documentation` |
-| `question.md` | `[QUESTION]` | Ask questions about the project | (none) |
+| `country_proposal.md` | `[COUNTRY]` | Propose a jurisdiction (research, no code yet) | `country-adapters` |
 
 ### Using Templates
 
