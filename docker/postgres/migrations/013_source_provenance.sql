@@ -22,7 +22,8 @@
 --   * No backfill: every new table is empty and every new column is NULL for
 --     existing rows. Capturing artifacts is issue #104.
 --   * Idempotent: CREATE ... IF NOT EXISTS, ADD COLUMN IF NOT EXISTS,
---     CREATE OR REPLACE; a second run is a no-op.
+--     CREATE OR REPLACE, and a DO block that adds a constraint only when it
+--     is missing; a second run is a no-op.
 --   * Mirrored in docker/postgres/init.sql (keep the two in sync).
 --   * Needs PostgreSQL 15+ (UNIQUE NULLS NOT DISTINCT); the image is
 --     postgres:15-alpine.
@@ -238,6 +239,20 @@ ALTER TABLE document_content ADD COLUMN IF NOT EXISTS derived_sha256 CHAR(64)
   CONSTRAINT document_content_derived_sha256_check
   CHECK (derived_sha256 ~ '^[0-9a-f]{64}$');
 
+-- A derived hash is meaningless without the rule it was computed under.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'document_content'::regclass
+      AND conname = 'document_content_derived_sha256_rule_check'
+  ) THEN
+    ALTER TABLE document_content ADD CONSTRAINT document_content_derived_sha256_rule_check
+      CHECK (derived_sha256 IS NULL OR canonical_bytes_rule IS NOT NULL);
+  END IF;
+END
+$$;
+
 CREATE INDEX IF NOT EXISTS idx_document_content_input_artifact
   ON document_content (input_artifact_id);
 
@@ -255,6 +270,8 @@ COMMENT ON COLUMN document_content.input_artifact_id IS
   'The source artifact this text was derived from. NULL means the input was not anchored: the text is heuristic, with the reason unverified derived text. Cleared, with the other provenance columns, when the text changes without a new input artifact in the same UPDATE.';
 COMMENT ON COLUMN document_content.derived_sha256 IS
   'Derived hash (docs/GLOSSARY.md): sha256 of full_text after the canonical bytes rule named in canonical_bytes_rule (canonical_sha256 in scripts/core/canonical_bytes.py), lowercase hex. Compared with a re-derivation; never with the source hash. NULL means not computed.';
+COMMENT ON CONSTRAINT document_content_derived_sha256_rule_check ON document_content IS
+  'A derived hash is stored only together with the identifier of the canonical bytes rule it was computed under (docs/GLOSSARY.md, canonical bytes rule).';
 
 -- Clear the provenance of derived text when the text changes without a new
 -- input artifact being recorded in the same UPDATE, so stale provenance never
