@@ -1,6 +1,6 @@
 ---
 status: proposed  # proposed | accepted | superseded
-date: YYYY-MM-DD  # the date of the latest status change
+date: YYYY-MM-DD  # the date the decision was accepted (kept when it is later superseded)
 deciders:  # the maintainer who accepts it; left empty while proposed
 superseded_by:  # NNNN-short-title.md of the replacing ADR, when superseded
 ---
