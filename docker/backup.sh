@@ -3,7 +3,8 @@
 #
 # Usage:
 #   cd docker
-#   ./backup.sh
+#   ./backup.sh                 # full backup
+#   ./backup.sh --guard-only    # only the personal data guard below, no dump
 #
 # Creates a timestamped backup in backups/ directory containing:
 #   - PostgreSQL dump (custom compressed format)
@@ -25,7 +26,7 @@ BACKUP_PATH="${BACKUP_DIR}/${BACKUP_NAME}"
 # Database settings (from docker-compose.yml)
 POSTGRES_CONTAINER="law7-postgres"
 POSTGRES_USER="law7"
-POSTGRES_DB="law7"
+POSTGRES_DB="${LAW7_BACKUP_DB:-law7}"  # LAW7_BACKUP_DB: another database, e.g. a scratch copy
 QDRANT_CONTAINER="law7-qdrant"
 QDRANT_URL="http://localhost:6333"
 QDRANT_COLLECTION="law_chunks"
@@ -95,6 +96,22 @@ check_containers_running() {
     fi
 
     log_success "All required containers are running."
+}
+
+check_public_dump_guard() {
+    # Personal data guard (docs/BACKUP_RESTORE.md): refuse to dump a database that keeps the
+    # bytes of a detached signature or a signer field outside the allowlist of
+    # docs/SCOPE.md section 1.4. The check is public-dump-guard.sql, run before pg_dump.
+    log_info "Running the personal data guard on ${POSTGRES_DB}..."
+    if docker exec -i ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} \
+        -v ON_ERROR_STOP=1 -q < "${SCRIPT_DIR}/public-dump-guard.sql"; then
+        log_success "Personal data guard: no signature bytes, signer fields within the allowlist."
+    else
+        log_error "Personal data guard refused ${POSTGRES_DB}: the dump would publish personal data."
+        log_info "Clear source_artifacts.raw_bytes of detached signatures and the signer fields"
+        log_info "outside the allowlist (docs/SCOPE.md section 1.4), then run the backup again."
+        exit 1
+    fi
 }
 
 backup_postgresql() {
@@ -334,6 +351,12 @@ show_summary() {
 # =============================================================================
 
 main() {
+    if [ "${1:-}" = "--guard-only" ]; then
+        check_dependencies
+        check_public_dump_guard
+        exit 0
+    fi
+
     echo ""
     echo "======================================================================"
     echo "                    Law7 Database Backup"
@@ -348,6 +371,7 @@ main() {
     # Execute backup steps
     check_dependencies
     check_containers_running
+    check_public_dump_guard
     backup_postgresql
     backup_qdrant
     create_readme

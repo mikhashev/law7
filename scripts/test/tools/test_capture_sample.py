@@ -1,0 +1,978 @@
+"""Offline tests of the sample capture tool (scripts/tools/provenance/capture_sample.py).
+
+No network and no database: HTTP is a scripted fake session whose bodies are the synthetic
+fixtures (scripts/test/fixtures/synthetic/), time is a fake clock, and the store is an
+in-memory one that applies the migration 013 and 014 constraints through ``validate_record``.
+The same records are written to PostgreSQL in scripts/test/db/test_capture_sample_live.py
+(opt-in).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import requests
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = REPO_ROOT / "scripts" / "test" / "fixtures" / "synthetic"
+TOOLS = REPO_ROOT / "scripts" / "tools" / "provenance"
+
+
+def _load(name: str):
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, TOOLS / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+vs = _load("verify_sig")
+synth = _load("synthetic_sig")
+cs = _load("capture_sample")
+
+BASE = "http://portal.test"
+# Document numbers only shape the URIs; every body is synthetic.
+EO_2012 = "5000202407080004"
+EO_94 = "8900201909060013"
+
+PDF_BYTES = (FIXTURES / "synthetic.pdf").read_bytes()
+SIG_BYTES = (FIXTURES / "synthetic.base64.sig").read_bytes()
+SIG_94 = (FIXTURES / "synthetic-gost94.pem.sig").read_bytes()
+BODIES = {EO_2012: {"sig": SIG_BYTES, "pdf": PDF_BYTES}, EO_94: {"sig": SIG_94, "pdf": PDF_BYTES}}
+
+
+def body(eo: str, kind: str) -> bytes:
+    return BODIES[eo][kind]
+
+
+# ---------------------------------------------------------------------------
+# Fakes
+# ---------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class Response:
+    def __init__(
+        self,
+        status=200,
+        data=b"",
+        *,
+        length="auto",
+        chunk=4096,
+        fail_after=None,
+        content_type="application/octet-stream",
+    ):
+        self.status_code = status
+        self.headers = {"Content-Type": content_type}
+        if length == "auto":
+            self.headers["Content-Length"] = str(len(data))
+        elif length is not None:
+            self.headers["Content-Length"] = str(length)
+        self.data = data
+        self.chunk = chunk
+        self.fail_after = fail_after
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def iter_content(self, chunk_size):
+        sent = 0
+        for start in range(0, len(self.data), self.chunk):
+            if self.fail_after is not None and sent >= self.fail_after:
+                raise requests.exceptions.ConnectionError("Read timed out.")
+            piece = self.data[start : start + self.chunk]
+            sent += len(piece)
+            yield piece
+
+
+class Session:
+    """Answers each URI from a script; an exception instance in the script is raised."""
+
+    def __init__(self, clock: Clock, script: dict[str, list]) -> None:
+        self.clock = clock
+        self.script = {uri: list(answers) for uri, answers in script.items()}
+        self.calls: list[tuple[float, str, dict]] = []
+        self.headers: dict[str, str] = {}
+
+    def get(self, uri, stream, timeout, headers):
+        assert stream is True
+        self.calls.append((self.clock(), uri, {"timeout": timeout, **headers}))
+        answer = self.script[uri].pop(0)
+        self.clock.now += 0.25  # time on the wire
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def uris(eo: str) -> tuple[str, str]:
+    return cs.document_uris(BASE, eo)
+
+
+def document(eo: str, n: int = 1):
+    return cs.SampleDocument(f"00000000-0000-0000-0000-{n:012d}", eo, eo[:4], int(eo[4:8]), 1)
+
+
+def ok(eo: str, *, pdf=None, sig=None) -> dict:
+    sig_uri, pdf_uri = uris(eo)
+    return {
+        sig_uri: [Response(data=sig if sig is not None else body(eo, "sig"))],
+        pdf_uri: [Response(data=pdf if pdf is not None else body(eo, "pdf"))],
+    }
+
+
+class Store:
+    """In memory, with the 013/014 checks of validate_record and the reuse rules of the
+    real one."""
+
+    def __init__(self, strata=(), documents=(), *, schema=True, name="law7_104_scratch"):
+        self._strata = list(strata)
+        self._documents = list(documents)
+        self.schema = schema
+        self.name = name
+        self.artifacts: dict[tuple, object] = {}
+        self.retrievals: list = []
+        self.checks: list = []  # (document_id, content row, signature row, CheckRow)
+        self.writes = 0
+
+    def database(self):
+        return self.name
+
+    def schema_present(self):
+        return self.schema
+
+    def strata(self):
+        return self._strata
+
+    def excluded(self):
+        return 0
+
+    def sample(self, alloc, seed):
+        ranked = {}
+        key = lambda d: hashlib.md5(f"{seed}:{d.eo_number}".encode()).hexdigest()  # noqa: E731
+        for d in sorted(self._documents, key=key):
+            ranked.setdefault((d.block, d.year), []).append(d)
+        out = []
+        for k, docs in ranked.items():
+            for rank, d in enumerate(docs[: alloc.get(k, 0)], 1):
+                out.append(cs.SampleDocument(d.document_id, d.eo_number, d.block, d.year, rank))
+        return out
+
+    def _has(self, doc_id, verifier_id, version):
+        return any(
+            d == doc_id and (c.verifier_id, c.verifier_version) == (verifier_id, version)
+            for d, _, _, c in self.checks
+        )
+
+    def checked(self, ids, verifier_id, version):
+        return {i for i in ids if self._has(i, verifier_id, version)}
+
+    def _artifact(self, a):
+        return self.artifacts.setdefault((a.source_uri, a.artifact_type, a.source_sha256), a)
+
+    def write(self, record):
+        cs.validate_record(record)
+        self.writes += 1
+        stored = {id(a): self._artifact(a) for a in record.artifacts}
+        self.retrievals.extend(record.retrievals)
+        c = record.check
+        if c is not None and not self._has(
+            record.document.document_id, c.verifier_id, c.verifier_version
+        ):
+            sig = stored[id(c.signature_artifact)] if c.signature_artifact else None
+            self.checks.append(
+                (record.document.document_id, stored[id(c.content_artifact)], sig, c)
+            )
+
+    def outcomes(self, ids, verifier_id, version):
+        out = {}
+        for i in ids:
+            found = [c for d, _, _, c in self.checks if d == i and c.verifier_id == verifier_id]
+            found = [c for c in found if c.verifier_version == version]
+            tried = any(r.document_id == i for r in self.retrievals)
+            check = found[-1] if found else None
+            digest = (check.signer_observed or {}).get("digest_algorithm") if check else None
+            out[i] = (
+                cs.classify(
+                    check.signature_served if check else None,
+                    check.content_bound if check else None,
+                    tried,
+                ),
+                cs.reason_label(check.reason, digest) if check else None,
+            )
+        return out
+
+    def recheck_candidates(self, ids, verifier_id, version):
+        out = []
+        for i in ids:
+            if self._has(i, verifier_id, version):
+                continue
+            earlier = [(p, s) for d, p, s, c in self.checks if d == i and s is not None]
+            if earlier:
+                p, s = earlier[-1]
+                out.append(
+                    cs.RecheckCandidate(
+                        i, p.id, p.source_uri, p.source_sha256, p.bytes_uri,
+                        s.id, s.source_sha256, s.bytes_uri,
+                    )  # fmt: skip
+                )
+        return out
+
+    def write_recheck(self, candidate, retrievals, check):
+        cs.validate_recheck(candidate, retrievals, check)
+        self.retrievals.extend(retrievals)
+        if check is not None:
+            p = next(a for a in self.artifacts.values() if a.id == candidate.content_artifact_id)
+            s = next(a for a in self.artifacts.values() if a.id == candidate.signature_artifact_id)
+            self.checks.append((candidate.document_id, p, s, check))
+
+
+def make_fetcher(clock: Clock, session: Session, delay: float = 2.0):
+    return cs.Fetcher(
+        session,
+        pacer=cs.Pacer(delay, sleep=clock.sleep, clock=clock),
+        timeout=30.0,
+        backoff=lambda n: float(2**n),  # calculate_backoff_delay with its defaults
+        clock=clock,
+    )
+
+
+def capture(eo: str, script: dict, *, settings=None, n: int = 1):
+    clock = Clock()
+    session = Session(clock, script)
+    settings = settings or cs.Settings(base_url=BASE)
+    record, log = cs.capture_document(
+        document(eo, n), make_fetcher(clock, session), settings, clock
+    )
+    cs.validate_record(record)
+    return record, log, session, clock
+
+
+def by_type(record, artifact_type):
+    return [a for a in record.artifacts if a.artifact_type == artifact_type]
+
+
+# ---------------------------------------------------------------------------
+# One document
+# ---------------------------------------------------------------------------
+
+
+def test_served_signature_gives_two_artifacts_and_a_content_bound_check():
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, log, session, _ = capture(EO_2012, ok(EO_2012))
+    [sig] = by_type(record, cs.SIG)
+    [pdf] = by_type(record, cs.PDF)
+    assert [c[1] for c in session.calls] == [sig_uri, pdf_uri]  # the .sig first
+    assert sig.raw_bytes is None and sig.bytes_uri is None  # no signature bytes in the database
+    assert sig.source_sha256 == hashlib.sha256(SIG_BYTES).hexdigest()
+    assert sig.source_bytes_len == len(SIG_BYTES)
+    assert pdf.raw_bytes is None and pdf.bytes_uri is None
+    assert pdf.source_sha256 == hashlib.sha256(PDF_BYTES).hexdigest()
+    assert pdf.source_uri == pdf_uri and pdf.content_length == pdf.source_bytes_len
+    assert [r.artifact for r in record.retrievals] == [sig, pdf]
+    check = record.check
+    assert check.signature_served is True
+    assert check.content_artifact is pdf and check.signature_artifact is sig
+    assert (check.content_bound, check.reason) == ("content_bound", None)
+    assert check.chain_validation == "not_performed"
+    assert check.signer_authority == "observed" and check.signer_observed
+    assert vs.allowlist_violations(check.signer_observed) == []
+    assert (check.verifier_id, check.verifier_version) == ("law7.verify_sig", "0.1.0")
+    assert log["content_bound"] == "content_bound" and log["source_encoding"] == "base64"
+
+
+def test_the_log_line_carries_no_signer_field():
+    _, log, _, _ = capture(EO_2012, ok(EO_2012))
+    text = json.dumps(log)
+    assert "Test Organisation" not in text and "subject" not in text and "issuer" not in text
+
+
+def test_every_request_names_the_project_and_asks_for_identity_encoding():
+    _, _, session, _ = capture(EO_2012, ok(EO_2012))
+    for _, _, headers in session.calls:
+        assert "github.com/mikhashev/law7" in headers["User-Agent"]
+        assert headers["Accept-Encoding"] == "identity"
+        assert headers["timeout"] == (30.0, 30.0)  # connect and per-read, not a total
+
+
+def test_not_served_only_on_404_with_its_reason():
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, log, session, _ = capture(
+        EO_2012, {sig_uri: [Response(404, b"<html/>")], pdf_uri: [Response(data=PDF_BYTES)]}
+    )
+    assert len(session.calls) == 2  # a 404 is an answer: no retry
+    assert [a.artifact_type for a in record.artifacts] == [cs.PDF]
+    assert [(r.http_status, r.artifact) for r in record.retrievals][0] == (404, None)
+    check = record.check
+    assert check.signature_served is False and check.signature_artifact is None
+    assert check.content_bound == "not_measured" and check.signer_authority == "not_measured"
+    assert check.reason == "signature_not_served" == log["reason"]
+    assert check.signer_observed is None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(lambda: Response(503, b""), id="503"),
+        pytest.param(lambda: requests.exceptions.ReadTimeout("read timed out"), id="timeout"),
+        pytest.param(lambda: requests.exceptions.ConnectionError("reset"), id="connection"),
+        pytest.param(lambda: Response(200, b"x" * 100, length=9482), id="truncated-200"),
+        pytest.param(lambda: Response(200, b"x" * 9000, fail_after=4096), id="cut-mid-body"),
+        pytest.param(lambda: Response(429, b""), id="429"),
+    ],
+)
+def test_failed_signature_retries_three_times_and_leaves_no_check(failure):
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, log, session, clock = capture(
+        EO_2012,
+        {sig_uri: [failure(), failure(), failure()], pdf_uri: [Response(data=PDF_BYTES)]},
+    )
+    sig_attempts = [r for r in record.retrievals if r.artifact_type == cs.SIG]
+    assert len(sig_attempts) == 3
+    assert all(r.artifact is None for r in sig_attempts)
+    assert by_type(record, cs.SIG) == []
+    assert by_type(record, cs.PDF)  # the PDF is still anchored (available)
+    assert record.check is None  # 5xx, timeout, truncation: not a measurement
+    assert log["sig"] == "failed"
+    # backoff 1 s then 2 s on top of the 2 s delay
+    assert clock.sleeps[:2] == [pytest.approx(3.0), pytest.approx(4.0)]
+
+
+def test_truncated_200_is_a_retrieval_with_status_and_error_but_no_artifact():
+    sig_uri, pdf_uri = uris(EO_2012)
+    short = lambda: Response(200, SIG_BYTES[:100], length=len(SIG_BYTES))  # noqa: E731
+    record, _, _, _ = capture(
+        EO_2012, {sig_uri: [short(), short(), short()], pdf_uri: [Response(data=PDF_BYTES)]}
+    )
+    first = record.retrievals[0]
+    assert first.http_status == 200
+    assert first.error == f"truncated: received 100 of {len(SIG_BYTES)} bytes"
+    assert first.artifact is None
+
+
+def test_retry_then_success_logs_every_attempt():
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, _, _, _ = capture(
+        EO_2012,
+        {
+            sig_uri: [
+                Response(502),
+                requests.exceptions.ReadTimeout("t"),
+                Response(data=SIG_BYTES),
+            ],
+            pdf_uri: [Response(data=PDF_BYTES)],
+        },
+    )
+    statuses = [(r.artifact_type, r.http_status, r.error is not None) for r in record.retrievals]
+    assert statuses == [
+        (cs.SIG, 502, False),
+        (cs.SIG, None, True),
+        (cs.SIG, 200, False),
+        (cs.PDF, 200, False),
+    ]
+    assert record.check.content_bound == "content_bound"
+
+
+@pytest.mark.parametrize("status", [400, 403, 410])
+def test_other_client_errors_are_not_retried_and_not_not_served(status):
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, log, session, _ = capture(
+        EO_2012, {sig_uri: [Response(status)], pdf_uri: [Response(data=PDF_BYTES)]}
+    )
+    assert len(session.calls) == 2
+    assert record.check is None and log["sig"] == "failed"
+
+
+def test_failed_pdf_leaves_no_check_even_with_a_signature():
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, _, _, _ = capture(
+        EO_2012,
+        {sig_uri: [Response(data=SIG_BYTES)], pdf_uri: [Response(500)] * 3},
+    )
+    assert [a.artifact_type for a in record.artifacts] == [cs.SIG]
+    assert record.check is None
+
+
+@pytest.mark.parametrize(
+    "page,content_type",
+    [
+        (b"<!DOCTYPE html><html><body>Error</body></html>", "text/html"),
+        (b"<html>", "application/octet-stream"),  # the type alone proves nothing
+        (b"%PD", "application/pdf"),  # too short to be a PDF
+    ],
+)
+def test_a_200_that_is_not_a_pdf_is_a_failed_attempt_not_an_artifact(page, content_type):
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, log, session, _ = capture(
+        EO_2012,
+        {
+            sig_uri: [Response(data=SIG_BYTES)],
+            pdf_uri: [Response(data=page, content_type=content_type)],
+        },
+    )
+    assert len(session.calls) == 2  # not retried within the run
+    assert by_type(record, cs.PDF) == []
+    last = record.retrievals[-1]
+    assert (last.http_status, last.artifact) == (200, None)
+    assert last.error == f"not_a_pdf: content-type {content_type}"
+    assert record.check is None  # so a resumed run tries the document again
+    assert log["pdf"] == "failed"
+
+
+def test_a_pdf_served_as_octet_stream_is_accepted():
+    record, _, _, _ = capture(EO_2012, ok(EO_2012))
+    assert record.retrievals[-1].error is None and by_type(record, cs.PDF)
+
+
+def test_tampered_pdf_is_not_bound():
+    pdf = bytearray(PDF_BYTES)
+    pdf[50] ^= 1
+    record, log, _, _ = capture(EO_2012, ok(EO_2012, pdf=bytes(pdf)))
+    assert record.check.content_bound == "not_bound"
+    assert record.check.reason == "message_digest_mismatch" == log["reason"]
+
+
+def test_unparseable_signature_is_served_but_not_measured():
+    record, log, _, _ = capture(EO_2012, ok(EO_2012, sig=SIG_BYTES[:500]))
+    check = record.check
+    assert check.signature_served is True and check.signature_artifact is not None
+    assert check.content_bound == "not_measured" and check.signer_authority == "not_measured"
+    assert check.reason == "signature_unparseable"
+
+
+def test_gost_94_signature_skips_streebog_and_is_not_measured():
+    record, log, _, _ = capture(EO_94, ok(EO_94))
+    assert record.check.content_bound == "not_measured"
+    assert record.check.signer_authority == "observed"
+    assert record.check.reason == "digest_algorithm_unsupported"
+    assert log["digest_algorithm"] == vs.OID_GOST_R_34_11_94
+
+
+def test_pdf_is_hashed_in_chunks_with_the_right_digests():
+    """Odd chunk sizes: the Streebog wrapper must still give the signed digest."""
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, _, _, _ = capture(
+        EO_2012,
+        {
+            sig_uri: [Response(data=SIG_BYTES, chunk=100)],
+            pdf_uri: [Response(data=PDF_BYTES, chunk=7)],
+        },
+    )
+    assert record.check.content_bound == "content_bound"
+
+
+def test_requests_are_at_least_the_delay_apart():
+    sig_uri, pdf_uri = uris(EO_2012)
+    _, _, session, _ = capture(
+        EO_2012,
+        {
+            sig_uri: [Response(503), Response(data=SIG_BYTES)],
+            pdf_uri: [Response(data=PDF_BYTES)],
+        },
+    )
+    starts = [t for t, _, _ in session.calls]
+    ends = [t + 0.25 for t in starts]
+    assert all(starts[i + 1] - ends[i] >= 2.0 - 1e-9 for i in range(len(starts) - 1))
+
+
+# ---------------------------------------------------------------------------
+# Kept files: relative keys outside the repository
+# ---------------------------------------------------------------------------
+
+
+def stores(tmp_path):
+    return cs.Settings(
+        base_url=BASE,
+        sig_store=cs.ByteStore(tmp_path / "keep"),
+        pdf_store=cs.ByteStore(tmp_path / "keep"),
+    )
+
+
+def test_keep_dirs_store_files_by_key_and_record_only_the_key(tmp_path):
+    record, _, _, _ = capture(EO_2012, ok(EO_2012), settings=stores(tmp_path))
+    [sig] = by_type(record, cs.SIG)
+    [pdf] = by_type(record, cs.PDF)
+    assert sig.bytes_uri == f"sig/{hashlib.sha256(SIG_BYTES).hexdigest()}.sig"
+    assert pdf.bytes_uri == f"pdf/{hashlib.sha256(PDF_BYTES).hexdigest()}.pdf"
+    assert sig.raw_bytes is None and pdf.raw_bytes is None
+    assert (tmp_path / "keep" / sig.bytes_uri).read_bytes() == SIG_BYTES
+    assert (tmp_path / "keep" / pdf.bytes_uri).read_bytes() == PDF_BYTES
+    assert str(tmp_path) not in json.dumps([sig.bytes_uri, pdf.bytes_uri])
+
+
+def test_a_failed_or_rejected_download_leaves_nothing_in_the_store(tmp_path):
+    sig_uri, pdf_uri = uris(EO_2012)
+    cut = lambda: Response(200, PDF_BYTES, chunk=16, fail_after=32)  # noqa: E731
+    capture(
+        EO_2012,
+        {sig_uri: [Response(data=SIG_BYTES)], pdf_uri: [cut(), cut(), cut()]},
+        settings=stores(tmp_path),
+    )
+    capture(
+        EO_2012,
+        {sig_uri: [Response(data=SIG_BYTES)], pdf_uri: [Response(data=b"<html>")]},
+        settings=stores(tmp_path),
+    )
+    assert list((tmp_path / "keep" / "pdf").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "inside", [".", "scripts", "scripts/test/fixtures/synthetic", "docker/backups"]
+)
+def test_a_keep_dir_inside_the_repository_is_refused(inside):
+    with pytest.raises(ValueError, match="inside the repository"):
+        cs.ByteStore(REPO_ROOT / inside)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "file:///C:/keep/sig/" + "a" * 64 + ".sig",
+        "file://host/keep/x.sig",
+        "C:/keep/sig/" + "a" * 64 + ".sig",
+        "C:\\keep\\sig\\" + "a" * 64 + ".sig",
+        "/var/keep/sig/" + "a" * 64 + ".sig",
+        "\\\\server\\share\\x.sig",
+        "../sig/" + "a" * 64 + ".sig",
+        "sig/../../etc/passwd",
+        "sig/" + "a" * 64 + ".pdf",  # kind and extension disagree
+        "sig/" + "A" * 64 + ".sig",  # not a lowercase sha256
+        "https://example.test/x.sig",
+    ],
+)
+def test_a_bytes_uri_that_is_not_a_store_key_is_refused(uri):
+    with pytest.raises(cs.ConstraintError):
+        cs.check_bytes_uri(uri)
+    record, _, _, _ = capture(EO_2012, ok(EO_2012))
+    record.artifacts[0].bytes_uri = uri
+    with pytest.raises(cs.ConstraintError):
+        cs.validate_record(record)
+
+
+def test_store_keys_are_accepted():
+    cs.check_bytes_uri("sig/" + "0" * 64 + ".sig")
+    cs.check_bytes_uri("pdf/" + "f" * 64 + ".pdf")
+    cs.check_bytes_uri(None)
+
+
+def test_the_store_refuses_a_kept_file_whose_bytes_changed(tmp_path):
+    store = cs.ByteStore(tmp_path)
+    key = store.put(cs.SIG, SIG_BYTES)
+    assert store.get(key, hashlib.sha256(SIG_BYTES).hexdigest()) == SIG_BYTES
+    store.path(key).write_bytes(SIG_BYTES + b"x")
+    with pytest.raises(ValueError, match="recorded sha256"):
+        store.get(key, hashlib.sha256(SIG_BYTES).hexdigest())
+
+
+# ---------------------------------------------------------------------------
+# validate_record mirrors migrations 013 and 014 and the personal-data rules
+# ---------------------------------------------------------------------------
+
+
+def _good_record():
+    record, _, _, _ = capture(EO_2012, ok(EO_2012))
+    return record
+
+
+@pytest.mark.parametrize(
+    "corrupt,message",
+    [
+        (lambda r: setattr(r.artifacts[0], "content_length", 1), "length differs"),
+        (lambda r: setattr(r.artifacts[0], "raw_bytes", SIG_BYTES), "no bytes are kept"),
+        (lambda r: setattr(r.artifacts[1], "raw_bytes", PDF_BYTES), "no bytes are kept"),
+        (lambda r: setattr(r.check, "signer_observed", None), "observed"),
+        (lambda r: setattr(r.check, "signature_artifact", None), "served needs an artifact"),
+        (lambda r: setattr(r.check, "chain_validation", "valid"), "chain_validation"),
+        (lambda r: setattr(r.check, "reason", "signature_invalid"), "reason"),
+        (lambda r: setattr(r.retrievals[0], "error", "boom"), "clean 200"),
+        (
+            lambda r: (
+                setattr(r.retrievals[0], "http_status", None),
+                setattr(r.retrievals[0], "artifact", None),
+            ),
+            "outcome",
+        ),
+        (lambda r: setattr(r.check, "signature_served", False), "not served has no artifact"),
+        (
+            lambda r: r.check.signer_observed["certificate"]["subject"].update(SNILS=["0" * 11]),
+            "allowlist",
+        ),
+    ],
+)
+def test_validate_record_rejects_what_the_rules_reject(corrupt, message):
+    record = _good_record()
+    corrupt(record)
+    with pytest.raises(cs.ConstraintError, match=message):
+        cs.validate_record(record)
+
+
+def test_a_not_bound_check_needs_its_reason():
+    pdf = bytearray(PDF_BYTES)
+    pdf[50] ^= 1
+    record, _, _, _ = capture(EO_2012, ok(EO_2012, pdf=bytes(pdf)))
+    record.check.reason = None
+    with pytest.raises(cs.ConstraintError, match="reason"):
+        cs.validate_record(record)
+
+
+def test_not_served_without_a_404_is_rejected():
+    sig_uri, pdf_uri = uris(EO_2012)
+    record, _, _, _ = capture(
+        EO_2012, {sig_uri: [Response(404)], pdf_uri: [Response(data=PDF_BYTES)]}
+    )
+    record.retrievals[0].http_status = 503
+    with pytest.raises(cs.ConstraintError, match="404"):
+        cs.validate_record(record)
+
+
+# ---------------------------------------------------------------------------
+# Sample design
+# ---------------------------------------------------------------------------
+
+
+def strata_fixture():
+    return [
+        cs.Stratum("0001", 2019, 500),
+        cs.Stratum("0001", 2024, 900),
+        cs.Stratum("5000", 2019, 2),
+        cs.Stratum("5000", 2024, 4000),
+        cs.Stratum("8900", 2019, 1500),
+        cs.Stratum("9200", 2020, 100),
+    ]
+
+
+@pytest.mark.parametrize(
+    "total,minimum", [(0, 0), (12, 2), (100, 3), (1000, 3), (7002, 3), (9999, 5)]
+)
+def test_allocation_sums_to_the_sample_size_and_respects_minimum_and_caps(total, minimum):
+    strata = strata_fixture()
+    alloc = cs.allocate(strata, total, minimum)
+    assert sum(alloc.values()) == min(total, sum(s.population for s in strata))
+    for s in strata:
+        assert alloc[s.key] <= s.population
+        assert alloc[s.key] >= min(s.population, minimum)
+
+
+def test_allocation_is_roughly_proportional_above_the_minimum():
+    alloc = cs.allocate(strata_fixture(), 1000, 3)
+    assert (
+        alloc[("5000", 2024)]
+        > alloc[("8900", 2019)]
+        > alloc[("0001", 2024)]
+        > alloc[("9200", 2020)]
+    )
+    assert alloc[("5000", 2019)] == 2  # smaller than the minimum: all of it
+
+
+def test_allocation_refuses_a_minimum_the_sample_cannot_hold():
+    with pytest.raises(ValueError):
+        cs.allocate(strata_fixture(), 5, 3)
+
+
+def test_capture_order_is_regional_oldest_first_then_federal():
+    docs = [
+        cs.SampleDocument("a", "0001201900000001", "0001", 2019, 1),
+        cs.SampleDocument("b", "5000202400000001", "5000", 2024, 1),
+        cs.SampleDocument("c", "8900201900000002", "8900", 2019, 2),
+        cs.SampleDocument("d", "8900201900000001", "8900", 2019, 1),
+        cs.SampleDocument("e", "5000201900000001", "5000", 2019, 1),
+    ]
+    order = [d.document_id for d in cs.capture_order(docs)]
+    assert order == ["e", "d", "c", "b", "a"]  # 2019 rank 1 across blocks, then rank 2, ...
+
+
+def test_wilson_interval_known_values():
+    assert cs.wilson_interval(0, 10) == pytest.approx((0.0, 0.2775), abs=1e-4)
+    assert cs.wilson_interval(5, 10) == pytest.approx((0.2366, 0.7634), abs=1e-4)
+    assert cs.wilson_interval(30, 31) == pytest.approx((0.8381, 0.9943), abs=1e-4)
+    assert cs.wilson_interval(0, 0) is None
+
+
+def test_stratified_estimate_reduces_to_wilson_for_one_stratum_without_fpc():
+    est = cs.stratified_estimate([(10**9, 50, 40)])
+    assert est.proportion == pytest.approx(0.8)
+    assert est.interval == pytest.approx(cs.wilson_interval(40, 50), abs=1e-6)
+
+
+def test_stratified_estimate_weights_by_population_and_reports_coverage():
+    est = cs.stratified_estimate([(900, 10, 10), (100, 10, 0), (500, 0, 0)])
+    assert est.proportion == pytest.approx(0.9)
+    assert est.population_covered == 1000 and est.population == 1500
+    assert est.interval[0] < 0.9 < est.interval[1]
+
+
+def test_design_summary_reports_precision_before_any_fetch():
+    strata = strata_fixture()
+    design = cs.design_summary(strata, cs.allocate(strata, 1000, 3))
+    assert design["sample_size"] == 1000 and design["strata"] == 6
+    assert design["regional_n"] + design["federal_n"] == 1000
+    hw = design["overall_half_width_95"]
+    assert hw["p=0.97"] < hw["p=0.9"] < hw["p=0.5"] < 0.1
+    assert design["kish_design_effect"] >= 1.0
+
+
+# ---------------------------------------------------------------------------
+# The run: resumable, limit, report, recheck
+# ---------------------------------------------------------------------------
+
+
+def _run_store_and_session(clock, copies=2):
+    eos = [EO_2012, EO_94]
+    docs = [document(eo, i) for i, eo in enumerate(eos, 1)]
+    store = Store([cs.Stratum(d.block, d.year, 1) for d in docs], docs)
+    script = {}
+    for eo in eos:
+        sig_uri, pdf_uri = uris(eo)
+        script[sig_uri] = [Response(data=body(eo, "sig")) for _ in range(copies)]
+        script[pdf_uri] = [Response(data=body(eo, "pdf")) for _ in range(copies)]
+    return store, Session(clock, script)
+
+
+def test_run_is_resumable_and_respects_the_limit():
+    clock = Clock()
+    store, session = _run_store_and_session(clock)
+    settings = cs.Settings(base_url=BASE)
+    _, _, documents = cs.plan(store, 10, 1, "seed")
+    fetcher = make_fetcher(clock, session)
+    lines = []
+    first = cs.run(store, fetcher, settings, documents, limit=1, log_line=lines.append)
+    assert first["attempted"] == 1 and len(session.calls) == 2
+    second = cs.run(store, fetcher, settings, documents, limit=None, log_line=lines.append)
+    assert second == {"sampled": 2, "already_checked": 1, "attempted": 1}
+    third = cs.run(store, fetcher, settings, documents, limit=None, log_line=lines.append)
+    assert third["attempted"] == 0 and len(session.calls) == 4  # nothing fetched again
+    assert len(store.checks) == 2
+
+
+def test_a_not_a_pdf_document_is_tried_again_on_the_next_run():
+    clock = Clock()
+    doc = document(EO_2012, 1)
+    store = Store([cs.Stratum(doc.block, doc.year, 1)], [doc])
+    sig_uri, pdf_uri = uris(EO_2012)
+    session = Session(
+        clock,
+        {
+            sig_uri: [Response(data=SIG_BYTES), Response(data=SIG_BYTES)],
+            pdf_uri: [Response(data=b"<html>", content_type="text/html"), Response(data=PDF_BYTES)],
+        },
+    )
+    _, _, documents = cs.plan(store, 10, 1, "seed")
+    fetcher, settings = make_fetcher(clock, session), cs.Settings(base_url=BASE)
+    cs.run(store, fetcher, settings, documents, limit=None, log_line=lambda _: None)
+    assert store.checks == []
+    again = cs.run(store, fetcher, settings, documents, limit=None, log_line=lambda _: None)
+    assert again["attempted"] == 1 and len(store.checks) == 1
+
+
+def test_report_splits_not_measured_by_reason_with_gost_94_on_its_own_line():
+    clock = Clock()
+    store, session = _run_store_and_session(clock)
+    strata, _, documents = cs.plan(store, 10, 1, "seed")
+    fetcher = make_fetcher(clock, session)
+    cs.run(store, fetcher, cs.Settings(base_url=BASE), documents, limit=None, log_line=print)
+    result = cs.report(store, strata, documents)
+    assert result["verifier"] == "law7.verify_sig@0.1.0"
+    rows = {(r["block"], r["year"]): r for r in result["strata"]}
+    assert rows[("5000", 2024)]["content_bound"] == 1
+    gost94 = "digest_algorithm_unsupported: GOST R 34.11-94 (1.2.643.2.2.9)"
+    assert rows[("8900", 2019)]["not_measured"] == 1
+    assert rows[("8900", 2019)]["not_measured_by_reason"] == {gost94: 1}
+    assert result["not_measured_by_reason"] == {gost94: 1}
+    assert rows[("8900", 2019)]["served_wilson_95"] == pytest.approx(cs.wilson_interval(1, 1))
+    assert result["totals"]["pending"] == 0
+    json.dumps(result, default=str)
+
+
+def test_reason_labels():
+    assert cs.reason_label("signature_not_served", None) == "signature_not_served"
+    assert cs.reason_label("digest_algorithm_unsupported", "1.2.643.7.1.1.2.3") == (
+        "digest_algorithm_unsupported: GOST R 34.11-2012 (Streebog-512) (1.2.643.7.1.1.2.3)"
+    )
+    assert cs.reason_label(None, None) is None
+
+
+def _captured_with_stores(tmp_path, clock):
+    store, session = _run_store_and_session(clock, copies=3)
+    settings = stores(tmp_path)
+    _, _, documents = cs.plan(store, 10, 1, "seed")
+    fetcher = make_fetcher(clock, session)
+    cs.run(store, fetcher, settings, documents, limit=None, log_line=lambda _: None)
+    return store, session, settings, documents, fetcher
+
+
+def test_recheck_reads_the_kept_signature_by_key_and_fetches_nothing(tmp_path, monkeypatch):
+    clock = Clock()
+    store, session, settings, documents, fetcher = _captured_with_stores(tmp_path, clock)
+    calls = len(session.calls)
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.1")  # a newer verifier
+    summary = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=print)
+    assert summary == {"candidates": 2, "rechecked": 2, "skipped": 0}
+    assert len(session.calls) == calls  # signature and PDF both read from the stores
+    new = [c for _, _, _, c in store.checks if c.verifier_version == "0.1.1"]
+    assert sorted((c.content_bound, c.reason) for c in new) == [
+        ("content_bound", None),
+        ("not_measured", "digest_algorithm_unsupported"),
+    ]
+    again = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=print)
+    assert again["candidates"] == 0
+
+
+def test_recheck_without_a_kept_pdf_fetches_it_and_needs_the_recorded_hash(tmp_path, monkeypatch):
+    clock = Clock()
+    store, session, settings, documents, fetcher = _captured_with_stores(tmp_path, clock)
+    settings = cs.Settings(base_url=BASE, sig_store=settings.sig_store)  # PDFs not kept
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.1")
+    _, pdf_uri = uris(EO_2012)
+    session.script[pdf_uri] = [Response(data=PDF_BYTES + b"% replaced\n")]  # the file changed
+    summary = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=print)
+    # GOST-94 needs no PDF; the Streebog one is skipped because the PDF changed
+    assert summary == {"candidates": 2, "rechecked": 1, "skipped": 1}
+    changed = [r for r in store.retrievals if r.error and r.error.startswith("content_changed")]
+    assert len(changed) == 1 and changed[0].artifact is None
+
+
+def test_recheck_needs_the_signature_store(tmp_path):
+    clock = Clock()
+    store, session, _, documents, fetcher = _captured_with_stores(tmp_path, clock)
+    with pytest.raises(ValueError, match="keep-sig-dir"):
+        cs.recheck(store, fetcher, cs.Settings(), documents, limit=None, log_line=print)
+
+
+def test_recheck_refuses_a_tampered_kept_signature(tmp_path, monkeypatch):
+    clock = Clock()
+    store, session, settings, documents, fetcher = _captured_with_stores(tmp_path, clock)
+    for kept in (tmp_path / "keep" / "sig").iterdir():
+        kept.write_bytes(kept.read_bytes() + b" ")
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.1")
+    lines = []
+    summary = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=lines.append)
+    assert summary["rechecked"] == 0 and summary["skipped"] == 2
+    assert all("recorded sha256" in line["skipped"] for line in lines)
+
+
+# ---------------------------------------------------------------------------
+# Command line safety
+# ---------------------------------------------------------------------------
+
+
+class Engine:
+    def connect(self):
+        class Connection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def commit(self):
+                pass
+
+        return Connection()
+
+    def dispose(self):
+        pass
+
+
+def _main(argv, store, session=None):
+    seen = {}
+
+    def connect(database, config):
+        seen["database"] = database
+        return Engine(), f"postgresql://law7@localhost:5433/{database}"
+
+    code = cs.main(argv, connect=connect, session=session, store_factory=lambda conn: store)
+    return code, seen
+
+
+def _never(*args):
+    pytest.fail("connected")
+
+
+def test_database_is_required():
+    with pytest.raises(SystemExit) as exc:
+        cs.main([], connect=_never)
+    assert exc.value.code == 2
+
+
+def test_working_database_needs_yes():
+    with pytest.raises(SystemExit) as exc:
+        cs.main(["--database", "LAW7"], connect=_never)
+    assert exc.value.code == 2
+
+
+def test_database_comes_only_from_the_argument(monkeypatch, capsys):
+    monkeypatch.setenv("DB_NAME", "law7")
+    store = Store(strata_fixture()[:1], [], name="law7_104_scratch")
+    code, seen = _main(["--database", "law7_104_scratch", "--dry-run", "--sample-size", "3"], store)
+    assert code == 0 and seen["database"] == "law7_104_scratch"
+    assert "target database: postgresql://law7@localhost:5433/law7_104_scratch" in (
+        capsys.readouterr().err
+    )
+
+
+def test_refuses_without_migrations_013_and_014(capsys):
+    code, _ = _main(["--database", "law7_104_scratch"], Store(schema=False), session=object())
+    assert code == 2 and "migrations 013" in capsys.readouterr().err
+
+
+def test_refuses_when_connected_to_another_database(capsys):
+    code, _ = _main(["--database", "law7_104_scratch"], Store(name="law7"))
+    assert code == 2 and "refusing" in capsys.readouterr().err
+
+
+def test_dry_run_makes_no_request_and_no_write(capsysbinary):
+    class Exploding:
+        headers: dict = {}
+
+        def get(self, *a, **k):
+            pytest.fail("a request in a dry run")
+
+    docs = [document(EO_2012, 1), document(EO_94, 2)]
+    store = Store([cs.Stratum(d.block, d.year, 1) for d in docs], docs)
+    code, _ = _main(
+        ["--database", "law7_104_scratch", "--dry-run", "--sample-size", "2"],
+        store,
+        session=Exploding(),
+    )
+    assert code == 0 and store.writes == 0
+    printed = json.loads(capsysbinary.readouterr().out.decode("utf-8"))
+    assert printed["design"]["sample_size"] == 2 and len(printed["first"]) == 2
+
+
+def test_request_delay_below_the_configured_minimum_is_refused():
+    with pytest.raises(SystemExit) as exc:
+        cs.main(["--database", "x", "--request-delay", "0.5"], connect=_never)
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--keep-sig-dir", "--keep-pdf-dir"])
+def test_a_keep_dir_inside_the_repository_is_refused_on_the_command_line(flag):
+    with pytest.raises(SystemExit) as exc:
+        cs.main(["--database", "x", flag, str(REPO_ROOT / "scripts" / "keep")], connect=_never)
+    assert exc.value.code == 2
+
+
+def test_recheck_needs_keep_sig_dir_on_the_command_line():
+    with pytest.raises(SystemExit) as exc:
+        cs.main(["--database", "x", "--recheck"], connect=_never)
+    assert exc.value.code == 2

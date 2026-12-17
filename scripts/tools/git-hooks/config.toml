@@ -39,6 +39,24 @@ allow_names = [
 # source published them and may legitimately carry its addresses or names.
 skip = ["*.lock", "package-lock.json", "*/fixtures/official/*", "fixtures/official/*"]
 
+[binary]
+# Certificate attributes that hold a personal identifier. A diff is refused when an
+# added binary file, or a base64, PEM or hex block in its added lines, contains the DER
+# encoding of one of these object identifiers: a real signature or certificate that
+# names a person (AGENTS.md, "Personal data in official artifacts"). The search
+# ignores [paths] skip, because a raw fixture is where such a file would go.
+# docker/public-dump-guard.sql searches raw_bytes for the same encodings; the offline test
+# scripts/test/test_public_dump_guard_sql.py keeps the two lists equal.
+refuse_oids = { "1.2.643.100.3" = "SNILS attribute", "1.2.643.3.131.1.1" = "INN attribute", "1.2.643.100.5" = "OGRNIP attribute", "1.2.840.113549.1.9.1" = "e-mail attribute" }
+
+[signature_files]
+# Signature, certificate and key container files are refused by name, whatever they
+# contain: a real one names its signer or holds a private key. The one exception is the directory of synthetic test signatures,
+# built from a public test key by scripts/tools/provenance/synthetic_sig.py; [binary]
+# still searches it. fnmatch globs against the file name (refuse) and the path (allow).
+refuse = ["*.sig", "*.p7s", "*.p7m", "*.cer", "*.crt", "*.der", "*.pem", "*.pfx", "*.p12", "*.key", "*.jks"]
+allow = ["scripts/test/fixtures/synthetic/*"]
+
 [denylist]
 # Terms no pattern can know (people, places, unrelated local projects), one per
 # line, "#" starts a comment, matched case-insensitively as a substring. A line

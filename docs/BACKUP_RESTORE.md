@@ -69,6 +69,7 @@ cd ..
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
 ```
 
 ### Legal Disclaimer
@@ -124,10 +125,29 @@ docker compose up -d
 
 1. Checks dependencies (docker, curl, tar, sha256sum)
 2. Verifies containers are running
-3. Dumps PostgreSQL using `pg_dump -Fc` (custom compressed format)
-4. Creates Qdrant snapshot via REST API
-5. Generates README with database statistics
-6. Creates tar.gz archive with SHA256 checksum
+3. Runs the [personal data guard](#personal-data-guard) and stops if it refuses
+4. Dumps PostgreSQL using `pg_dump -Fc` (custom compressed format)
+5. Creates Qdrant snapshot via REST API
+6. Generates README with database statistics
+7. Creates tar.gz archive with SHA256 checksum
+
+### Personal Data Guard
+
+A backup is meant to be shared, so it must not carry personal data that the law does not require to be published. A detached signature from publication.pravo.gov.ru holds the certificate of the official who signed the act, with identifiers such as SNILS, a personal INN and an e-mail address ([SCOPE.md](SCOPE.md) §1.4). Before `pg_dump`, `backup.sh` runs `docker/public-dump-guard.sql` on the database and refuses to dump it when:
+
+- a `detached_signature` row of `source_artifacts` keeps its bytes in `raw_bytes` (the capture tool never writes them; keep signature files outside the database and the repository, `--keep-sig-dir`);
+- a `source_artifacts` row of any type keeps `raw_bytes` that contain the DER encoding of a certificate attribute holding a personal identifier (SNILS, INN, OGRNIP, e-mail): the object identifiers the commit hook refuses (`refuse_oids` in `scripts/tools/git-hooks/config.toml`);
+- a `source_artifacts.bytes_uri` is not a store key such as `sig/<sha256>.sig`, for example an absolute path or a `file:` URI that names a folder on someone's machine;
+- a `signature_checks.signer_observed` holds a key outside the allowlist of SCOPE.md §1.4, or an `INN_LE` value that is not exactly 10 digits (a 12-digit INN is a person's).
+
+`check-backup.sh` runs the same SQL on an archive: it restores only `source_artifacts` and `signature_checks` from the dump into a throwaway database inside the `law7-postgres` container, checks them and drops the database. It needs that container running, and it refuses the archive if the guard refuses. A dump made before migration 013 has no such tables and passes.
+
+Check a database without making a backup, for example a scratch copy:
+
+```bash
+cd docker
+LAW7_BACKUP_DB=law7_scratch ./backup.sh --guard-only
+```
 
 ## Verifying Backups
 
@@ -145,6 +165,7 @@ cd docker
 3. Required files presence
 4. Database statistics from README
 5. File sizes
+6. The [personal data guard](#personal-data-guard) on the dump's provenance tables (needs the `law7-postgres` container)
 
 ### Output Example (Illustrative)
 
@@ -291,11 +312,12 @@ Every migration, what it does, whether it is idempotent, whether `init.sql` alre
 
 ### 1. Schema and `consolidated_codes` Founding-Act Alignment (Recommended for All Restores)
 
-These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`):
+These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`), and `014`, which needs `013`, adds the reason of a signature check:
 
 - `docker/postgres/migrations/003_consolidated_codes_official_acts.sql` — verified founding acts, dates, and official URLs for all registered codes
 - `docker/postgres/migrations/004_consolidated_codes_referents.sql` — explicit `official_url_kind`, `official_text_eo_number`, and `ips_document_type` referents
 - `docker/postgres/migrations/013_source_provenance.sql` — the empty provenance schema of issue #103: `source_artifacts`, `source_retrievals`, `signature_checks`, nullable provenance columns on `document_content` and the trigger that clears them when the text changes. Schema only: no row is added or changed. It applies to a restored backup and to a fresh database alike; on a database built from the current `init.sql` it is a no-op.
+- `docker/postgres/migrations/014_signature_check_reason.sql` — `signature_checks.reason` (issue #104), NULL exactly when a check is `content_bound`. On a restored backup it adds an empty column; rows checked before it, if any, get `signature_not_served` or `not_recorded`. A no-op on a database built from the current `init.sql`.
 
 Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is not supported in Windows PowerShell 5.1):
 
@@ -303,6 +325,7 @@ Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
 ```
 
 ### 2. Audited Article Corrections (`005`–`012`)

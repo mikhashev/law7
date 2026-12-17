@@ -26,6 +26,10 @@ dependencies = [
     # imported by country_modules/russia/sync/content_sync.py; was missing from
     # the Poetry config and had to be installed by hand
     "psutil>=5.9.0",
+    # pure-Python GOST R 34.10-2012 / Streebog and CMS parsing for the detached
+    # signature verifier (scripts/tools/provenance/verify_sig.py, issue #104), no CryptoPro
+    "gostcrypto>=1.2.5,<2.0.0",
+    "asn1crypto>=1.5.1,<2.0.0",
 ]
 
 # selenium, webdriver-manager and aiohttp are optional, used only by the
