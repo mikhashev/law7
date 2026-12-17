@@ -1,0 +1,242 @@
+# Setup
+
+How to install Law7 locally, load the data, and connect the MCP server to an AI assistant.
+
+What the data contains, and how old it is, is in [SCOPE.md](SCOPE.md). The words used here
+(*snapshot*, *source adapter*, `Phase 1`) are defined in [GLOSSARY.md](GLOSSARY.md).
+
+- [Prerequisites](#prerequisites)
+- [1. Get the data](#1-get-the-data)
+- [2. Install](#2-install)
+- [3. Connect an AI assistant](#3-connect-an-ai-assistant)
+- [4. Usage tips](#4-usage-tips)
+- [5. Dependencies](#5-dependencies)
+
+## Prerequisites
+
+- Node.js **22.12+** (CI runs Node 24)
+- Python **3.11.5+** with [uv](https://docs.astral.sh/uv/)
+- Docker with Compose v2 (`docker compose`)
+
+> **Ports:** PostgreSQL runs on **5433** and Qdrant on **6333**. These non-default ports avoid
+> conflicts with other local containers.
+
+The MCP server reads from a local PostgreSQL database, so set up PostgreSQL and load data
+(step 1 and step 2) before you connect an assistant (step 3).
+
+## 1. Get the data
+
+The public database backup is a frozen [snapshot](GLOSSARY.md) of the Russian corpus (`Phase 1`).
+It has not been synced since; see [SCOPE.md](SCOPE.md) for its date and contents.
+
+- **Database backup:** [Download (218 MB)](https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing): `law7_backup_20260211_014519.tar.gz`
+- **SHA256:** `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`
+
+The SHA256 identifies the raw `.tar.gz` archive as distributed, **before** any local migration
+is applied. Check it after downloading:
+
+```bash
+sha256sum law7_backup_20260211_014519.tar.gz        # Linux / Git Bash / WSL
+shasum -a 256 law7_backup_20260211_014519.tar.gz    # macOS
+```
+
+`docker/check-backup.sh` checks a whole archive (see [BACKUP_RESTORE.md](BACKUP_RESTORE.md#verifying-backups)).
+
+You can also build the database yourself from the official sources (Option B below).
+
+## 2. Install
+
+### Option A: Restore from backup (recommended, about 5 minutes)
+
+Skip the data sync and restore the pre-built database:
+
+```bash
+# 1. Download the backup (218 MB) and place the .tar.gz in docker/backups/
+#    https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing
+
+# 2. Configure credentials (keep root .env and docker/.env passwords in sync)
+cp .env.example .env
+cp docker/.env.example docker/.env
+
+# 3. Start Docker services and restore the backup
+cd docker
+docker compose up -d
+./restore.sh law7_backup_20260211_014519
+cd ..
+
+# 4. Apply post-restore SQL migrations (003-004 schema alignment; Bash / Git Bash / WSL)
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
+#    Do not glob 003_*.sql (003_add_download_urls_column.sql is already in the dump).
+#    The audited article fixes (005-012) overwrite the raw snapshot baseline: apply them in place
+#    or to a separate restore. See docs/BACKUP_RESTORE.md for exact psql commands and
+#    unmigrated vs. migrated notes
+
+# 5. Build and start the MCP server
+npm ci && npm run build && npm start
+```
+
+Details on each migration: [BACKUP_RESTORE.md, *Post-Restore Migrations*](BACKUP_RESTORE.md#post-restore-migrations).
+
+### Option B: Fresh installation (from official sources)
+
+#### 1. Configure environment and start Docker services
+
+```bash
+cp .env.example .env
+cp docker/.env.example docker/.env
+cd docker && docker compose up -d && cd ..
+```
+
+#### 2. Run the base code import or the data sync (Python)
+
+```bash
+uv sync
+uv run python scripts/import/import_base_code.py --all
+# See docs/DATA_PIPELINE.md for metadata sync and known --start-date limitations
+```
+
+See [DATA_PIPELINE.md](DATA_PIPELINE.md) for every pipeline command.
+
+#### 3. Build and start the MCP server (TypeScript)
+
+```bash
+npm ci
+npm run build
+npm start
+```
+
+#### 4. Test with MCP Inspector
+
+```bash
+npx @modelcontextprotocol/inspector node dist/index.js
+```
+
+## 3. Connect an AI assistant
+
+### Claude Code
+
+```bash
+# 1. Configure database credentials (must match docker/.env)
+cp .env.example .env
+
+# 2. Install dependencies and build the MCP server
+npm ci && npm run build
+
+# 3. Register with Claude Code CLI
+claude mcp add law7 -- node /path/to/law7/dist/index.js
+```
+
+### Claude Desktop
+
+**Step 1: Configure `.env`, install, and build**
+
+```bash
+cp .env.example .env   # set DB_PASSWORD to match docker/.env
+npm ci
+npm run build
+npm start              # optional: checks that the server starts (stop it with Ctrl+C)
+```
+
+**Step 2: Add the server to Claude Desktop**
+
+Edit the config file:
+
+- Windows: `C:\Users\<user>\AppData\Roaming\Claude\claude_desktop_config.json`
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+
+```json
+{
+  "mcpServers": {
+    "law7": {
+      "command": "node",
+      "args": ["/path/to/folder/law7/dist/index.js"],
+      "env": {}
+    }
+  }
+}
+```
+
+**Important:** `mcpServers` is an **object**, not an array. Each server is a key with `command`
+and `args` properties.
+
+**Step 3: Test with Claude Desktop**
+
+Once added, the law7 MCP server appears in your chat with tools including:
+
+- `list-countries`: list supported jurisdictions
+- `get-statistics`: get live database statistics and the snapshot date
+- `query-laws`: keyword search over legal documents
+- `get-law`: retrieve a specific document by `eo_number`
+- `get-article-version`: inspect stored consolidated code articles
+
+The full tool list is in the [README](../README.md).
+
+**Example query:**
+
+```
+Can you search for documents about "трудовой договор" in Russia and show me the results?
+```
+
+## 4. Usage tips
+
+### Example questions
+
+```
+What are the notice periods for terminating an employment contract in Russia (Labor Code Article 80)?
+```
+
+```
+Search official Russian legal acts mentioning "трудовой договор".
+```
+
+### Add a rule
+
+To make your assistant use Law7 for legal questions automatically, add a rule to your `CLAUDE.md`
+file:
+
+```txt
+Always use Law7 MCP when I need legal information, document lookup, or legal analysis without me having to explicitly ask.
+```
+
+### Specify the country
+
+Only Russia is supported today, but you can name it for clarity:
+
+```
+What are the labor laws in Russia regarding overtime?
+```
+
+### Historical versions (`as_of_date`)
+
+Point-in-time historical reconstruction is not yet populated in the public backup
+(`amendment_applications` is empty; see [SCOPE.md](SCOPE.md)). Passing `as_of_date` to
+`get-article-version` returns an explicit refusal (`history_available: false`) instead of
+presenting imported text as a past wording; omit `as_of_date` to inspect the stored imported text.
+
+## 5. Dependencies
+
+### TypeScript (MCP server)
+
+- `@modelcontextprotocol/sdk`: MCP protocol
+- `pg`: PostgreSQL client
+- `@qdrant/js-client-rest`: Qdrant vector DB client
+- `zod`: input schema validation
+
+### Python (data pipeline)
+
+- `pandas`: data processing
+- `sqlalchemy`: database ORM
+- `beautifulsoup4`: HTML parsing
+- `pdfplumber`: PDF text extraction
+- `sentence-transformers`: embeddings (multilingual models)
+- `qdrant-client`: vector DB client
+- `torch`: PyTorch with CUDA support (for GPU acceleration)
+
+Embeddings are optional in `Phase 1`: no MCP tool reads Qdrant, and `query-laws` is keyword-only
+(see [SCOPE.md](SCOPE.md)). You need a GPU only to generate embeddings with the pipeline.
+
+**Hardware for GPU acceleration:**
+
+- NVIDIA GPU with CUDA support (tested on RTX 3060 12GB)
+- CUDA 12.x compatible drivers
