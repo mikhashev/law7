@@ -273,6 +273,12 @@ SUBJECT_KEYS = tuple(SUBJECT_ATTRIBUTES.values()) + (INN_LE,)
 ISSUER_KEYS = tuple(ISSUER_ATTRIBUTES.values()) + (INN_LE,)
 
 
+def _ten_ascii_digits(value: Any) -> bool:
+    """Exactly ten digits 0-9, as the dump guard's ^[0-9]{10}$: str.isdigit alone also
+    accepts other scripts' digits and superscripts."""
+    return isinstance(value, str) and len(value) == 10 and value.isascii() and value.isdigit()
+
+
 def _allowlisted_name(name, allowed: dict[str, str]) -> dict[str, list[str]]:
     """The allowlisted attributes of an X.501 Name, label -> values in certificate order."""
     out: dict[str, list[str]] = {}
@@ -288,7 +294,7 @@ def _allowlisted_name(name, allowed: dict[str, str]) -> dict[str, list[str]]:
             value = attribute["value"].native
             if not isinstance(value, str):
                 continue
-            if label == INN_LE and not (len(value) == 10 and value.isdigit()):
+            if label == INN_LE and not _ten_ascii_digits(value):
                 continue  # a 12-digit (personal) INN, or anything else, is dropped
             out.setdefault(label, []).append(value)
     return out
@@ -307,7 +313,7 @@ def allowlist_violations(observed: dict[str, Any] | None) -> list[str]:
             if isinstance(names, dict):
                 bad += [f"{part}.{k}" for k in names if k not in keys]
                 for value in names.get(INN_LE, []):
-                    if not (isinstance(value, str) and len(value) == 10 and value.isdigit()):
+                    if not _ten_ascii_digits(value):
                         bad.append(f"{part}.{INN_LE} is not 10 digits")
             elif names is not None:
                 bad.append(f"certificate.{part} is not an object")
@@ -444,6 +450,7 @@ class ParsedSignature:
     _signer: _Signer | None = None
     _observed: dict[str, Any] | None = None
     _message_digest: bytes | None = None
+    _public_key: bytes | None = None
 
 
 def _not_measured(reason, detail, encoding=None, observed=None, digest_algorithm=None):
@@ -530,6 +537,14 @@ def parse_signature(raw: bytes) -> ParsedSignature:
         return fail(REASON_PUBLIC_KEY, f"public key {key_oid}, parameter set {signer.param_set}")
     if not isinstance(signature_value, bytes) or len(signature_value) != 64:
         return fail(REASON_SIGNATURE_ALGORITHM, "signature value is not 64 bytes")
+    # The key is read here, not in _signature_valid: a broken BIT STRING or OCTET STRING in
+    # the certificate is an unparseable signature (not_measured), never an exception.
+    try:
+        key = core.OctetString.load(signer.spki["public_key"].contents[1:]).native
+    except Exception as exc:  # asn1crypto raises ValueError, TypeError, ...
+        return fail(REASON_UNPARSEABLE, f"public key: {type(exc).__name__}: {exc}")
+    if not isinstance(key, bytes) or len(key) != 64:
+        return fail(REASON_PUBLIC_KEY, "public key is not a 64-byte OCTET STRING")
     return ParsedSignature(
         encoding,
         content_digest_name=Streebog256.name,
@@ -538,6 +553,7 @@ def parse_signature(raw: bytes) -> ParsedSignature:
         _signer=signer,
         _observed=observed,
         _message_digest=message_digest,
+        _public_key=key,
     )
 
 
@@ -560,9 +576,7 @@ def _signature_valid(parsed: ParsedSignature) -> bool:
     """
     signed_attrs = parsed._signer_info["signed_attrs"].dump()
     digest = streebog256(b"\x31" + signed_attrs[1:])
-    key = core.OctetString.load(parsed._signer.spki["public_key"].contents[1:]).native
-    if not isinstance(key, bytes) or len(key) != 64:
-        return False
+    key = parsed._public_key  # 64 bytes, checked by parse_signature
     public_key = key[:32][::-1] + key[32:][::-1]
     value = parsed._signer_info["signature"].native
     signature = value[32:] + value[:32]
@@ -640,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"not a file: {path}")
     with args.content.open("rb") as content:
         result = verify_stream(content, args.signature.read_bytes())
-    # UTF-8 whatever the console code page (the signer's name is usually Cyrillic).
+    # UTF-8 whatever the console code page (the organisation name is usually Cyrillic).
     text = json.dumps(result.to_dict(), ensure_ascii=False, indent=2) + "\n"
     sys.stdout.buffer.write(text.encode("utf-8"))
     sys.stdout.flush()

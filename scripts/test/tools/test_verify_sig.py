@@ -324,6 +324,96 @@ def test_allowlist_violations_name_what_is_outside(mutate, expected):
     assert vs.allowlist_violations(observed) == [expected]
 
 
+# Ten "digits" that str.isdigit accepts but that are not 0-9: Arabic-Indic, superscript,
+# fullwidth. The dump guard (^[0-9]{10}$) refuses them, so the verifier must too.
+NON_ASCII_DIGITS = [
+    "".join(chr(0x0660 + d) for d in (1, 2, 3, 4, 5, 6, 7, 8, 9, 0)),
+    "\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u2070",
+    "".join(chr(0xFF10 + d) for d in (7, 7, 7, 7, 7, 7, 7, 7, 7, 7)),
+    "777777777\u0667",  # one non-ASCII digit is enough
+]
+
+
+@pytest.mark.parametrize("value", NON_ASCII_DIGITS)
+def test_an_inn_of_non_ascii_digits_is_outside_the_allowlist(value):
+    assert value.isdigit() and len(value) == 10
+    observed = observed_for()
+    observed["certificate"]["subject"]["INN_LE"] = [value]
+    assert vs.allowlist_violations(observed) == ["subject.INN_LE is not 10 digits"]
+
+
+@pytest.mark.parametrize("value", NON_ASCII_DIGITS)
+@pytest.mark.parametrize("oid", [OID_INN, OID_INNLE])
+def test_an_inn_of_non_ascii_digits_is_never_read_from_a_certificate(value, oid):
+    from asn1crypto import core, x509
+
+    def name(v):
+        atv = x509.NameTypeAndValue({"type": oid, "value": core.UTF8String(v)})
+        rdns = x509.RDNSequence([x509.RelativeDistinguishedName([atv])])
+        return x509.Name.load(x509.Name(name="", value=rdns).dump())
+
+    assert vs._allowlisted_name(name(value), vs.SUBJECT_ATTRIBUTES) == {}
+    assert vs._allowlisted_name(name(FAKE_LEGAL_INN), vs.SUBJECT_ATTRIBUTES) == {
+        "INN_LE": [FAKE_LEGAL_INN]
+    }
+
+
+def _signature_with_key(monkeypatch, payload: bytes) -> bytes:
+    """A synthetic signature whose certificate's public key BIT STRING holds ``payload``."""
+    from asn1crypto import core, keys
+
+    def spki():
+        parameters = vs._GostKeyParameters(
+            {"public_key_param_set": synth.PARAM_SET, "digest_param_set": vs.OID_STREEBOG_256}
+        )
+        info = vs._SubjectPublicKeyInfo(
+            {
+                "algorithm": {
+                    "algorithm": vs.OID_GOST_2012_256_KEY,
+                    "parameters": core.Any.load(parameters.dump()),
+                },
+                "public_key": synth._bit_string(payload),
+            }
+        )
+        return keys.PublicKeyInfo.load(info.dump())
+
+    monkeypatch.setattr(synth, "_spki", spki)
+    return synth.make_signature(PDF)
+
+
+def _octet_string(data: bytes) -> bytes:
+    from asn1crypto import core
+
+    return core.OctetString(data).dump()
+
+
+@pytest.mark.parametrize(
+    "payload,reason",
+    [
+        pytest.param(
+            lambda key: b"\x04\x7f" + key, "signature_unparseable", id="length-past-the-end"
+        ),
+        pytest.param(lambda key: b"\x04\x40" + key[:10], "signature_unparseable", id="truncated"),
+        pytest.param(lambda key: b"\x05\x00", "signature_unparseable", id="null-not-octets"),
+        pytest.param(lambda key: b"", "signature_unparseable", id="empty"),
+        pytest.param(lambda key: _octet_string(key[:63]), "public_key_unsupported", id="63-bytes"),
+        pytest.param(lambda key: _octet_string(key + b"\0"), "public_key_unsupported", id="65"),
+    ],
+)
+def test_a_broken_public_key_is_not_measured_not_an_exception(monkeypatch, payload, reason):
+    sig = _signature_with_key(monkeypatch, payload(synth.public_key_le()))
+    result = vs.verify_detached(PDF, sig)
+    assert (result.content_bound, result.reason) == ("not_measured", reason)
+    assert result.signer_authority == "observed"  # the certificate itself was read
+    assert result.signature_valid is None
+    assert_schema_shape(result)
+
+
+def test_the_unbroken_key_payload_is_content_bound(monkeypatch):
+    sig = _signature_with_key(monkeypatch, _octet_string(synth.public_key_le()))
+    assert vs.verify_detached(PDF, sig).content_bound == "content_bound"
+
+
 # ---------------------------------------------------------------------------
 # not_bound
 # ---------------------------------------------------------------------------
