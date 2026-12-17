@@ -120,10 +120,10 @@ The repository is public, and a commit message cannot be fixed by a later commit
 git config core.hooksPath scripts/tools/git-hooks
 ```
 
-- `pre-commit` refuses a commit whose **added lines** carry private data: a public IP address used as one (URL host, `host:port`, `ip=` / `host=` assignment), an e-mail address outside the allowlist, an API key, token or private key header, a home path with a user name (`C:\Users\<name>`, `/home/<name>`, `/Users/<name>`), or a term of your local denylist. Lock files and `fixtures/official/` directories are skipped. Findings are printed masked.
-- `commit-msg` refuses Cyrillic, a bare `#N` (write `issue #N`, `PR #N` or `Fixes #N`; a squash-merge subject ending in `(#N)` passes), a subject outside the Conventional Commits types listed above, and the same private data. A long body, or a denylisted name followed by a quotation, only warns.
+- `pre-commit` refuses a commit whose **added lines or new file names** carry private data: a public IP address used as one (URL host, `host:port`, `user@host`, `ip=` / `host=` assignment), an e-mail address outside the allowlist, a password in a URL, an API key, token or private key header, a home path with a user name (`C:\Users\<name>`, `/c/Users/<name>`, `/mnt/c/Users/<name>`, `/home/<name>`, `/Users/<name>`), or a term of your local denylist. Lock files and `fixtures/official/` directories are skipped. Findings are printed masked; a name (denylist term, user name) is printed by its kind and place only.
+- `commit-msg` refuses Cyrillic (the only part of "write in English" a script can check), a bare `#N` (write `issue #N`, `PR #N` or `Fixes #N`; a squash-merge subject ending in `(#N)` passes), a subject outside the Conventional Commits types listed above, and the same private data. A long body, or a denylisted name followed by a quotation, only warns.
 
-Both run `scripts/tools/git-hooks/checks.py` (Python 3.11+, standard library only) under the first of `python3`, `python` and `py -3` that starts. Project settings (e-mail allowlist, commit types, skipped paths, body length) live in `scripts/tools/git-hooks/config.toml`; the check code holds none of them. The same checks run by hand:
+Both run `scripts/tools/git-hooks/checks.py` (standard library only) under the first of `python3`, `python` and `py -3` that starts and is Python 3.11 or newer. With none on `PATH` the hooks fail closed: the commit is refused, not let through unchecked. Project settings (e-mail allowlist, commit types, skipped paths, body length) live in `scripts/tools/git-hooks/config.toml`; the check code holds none of them. The same checks run by hand:
 
 ```bash
 python scripts/tools/git-hooks/checks.py text draft.md            # an issue or PR draft
@@ -133,7 +133,7 @@ python scripts/tools/git-hooks/checks.py log origin/main..HEAD      # its commit
 
 **Local denylist.** Names no pattern can know (people, places, unrelated local projects) go in an untracked file: one term per line, `#` for comments, matched case-insensitively; a line `person: NAME` only adds `NAME` to the quoted-name warning. The default file is `info/private-denylist` inside the repository's git directory (`.git/info/private-denylist` in an ordinary clone, shared by its worktrees), where it can never be committed; set the environment variable `PRIVATE_DENYLIST` to use another file. The check refuses to run with a denylist that git tracks.
 
-**Escape hatch.** `git commit --no-verify` skips both hooks. Use it deliberately, for a false positive you have looked at, and say so in the pull request.
+**Escape hatch.** `git commit --no-verify` skips both hooks. Use it deliberately and say so in the pull request. It does not settle a false positive in a file: CI runs a test that checks the whole tracked tree as if it were added today, and it still fails. Fix the pattern in `checks.py` or the setting in `config.toml` instead, with a test.
 
 ## AI-Assisted Development
 
