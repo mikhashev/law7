@@ -82,6 +82,10 @@ FINDINGS = [
     # A URL ends at the bracket or parenthesis that closes it.
     (tl.GITIGNORED, "[ok](https://example.com),audit/PLAN.md"),
     (tl.GITIGNORED, "<https://example.com>audit/PLAN.md"),
+    # A relative path that climbs out of the repository.
+    (tl.OUTSIDE, "notes in ../sidecar-project/plan.md"),
+    (tl.OUTSIDE, "notes in .." + BS + "sidecar-project" + BS + "plan.md"),
+    (tl.OUTSIDE, "see `../../work/.private/notes.md`"),
     # A user name in any alphabet (the engine's home-path check).
     ("home path with a user name", "C:" + BS + "Users" + BS + "Иван" + BS + "Documents"),
 ]
@@ -219,6 +223,8 @@ PASSES = [
     "C:" + BS + "<path>" + BS + "law7 and drive D:" + BS,
     # Words, ports, versions and times are not paths.
     "localhost:5433, postgres:16-alpine, python:3.11, at 10:30, and/or, CI/CD",
+    # Ellipses, a bare ../ and a URL's ../ do not leave the repository.
+    "and so on... /x, wait.../then, `.../foo`, a bare `../`, https://x.org/a/../b",
 ]
 
 
@@ -334,6 +340,24 @@ def test_citations_that_do_not_hold(repo, reference, problem):
         assert len(found) == 1 and problem in found[0] and reference in found[0]
 
 
+def test_a_path_outside_is_not_also_read_as_a_repository_path():
+    assert kinds("see ../audit/PLAN.md") == [tl.OUTSIDE]
+
+
+def test_the_commit_hook_does_not_get_the_outside_detector():
+    assert checks.scan_text("[scope](../SCOPE.md)", ctx()) == []
+
+
+def test_citations_outside_the_repository_are_counted_not_shown(repo):
+    root, head = repo
+    text = (
+        "see ../sidecar-project/plan.md:3, ..\\sidecar-project\\b.md:2, /etc/sidecar.conf:2,"
+        " C:/sidecar/plan.md:4 and src/a.py:2"
+    )
+    found = tl.check_citations(tl.citations(text), head, root)
+    assert found == ["4 citation(s) point outside the repository (not shown)"]
+
+
 def test_cli_cite(repo, tmp_path):
     root, head = repo
     draft = tmp_path / "draft.md"
@@ -361,6 +385,36 @@ def test_the_cli_exits_1_on_each_finding_type(tmp_path, kind, text):
 
 def test_the_cli_exits_0_on_a_clean_text(tmp_path):
     assert tl.main([_draft(tmp_path, CLEAN)]) == 0
+
+
+def test_the_cli_shows_no_outside_citation(repo, tmp_path, capsys):
+    root, head = repo
+    draft = _draft(tmp_path, "see ../sidecar-project/plan.md:3 and src/a.py:2\n")
+    assert tl.main(["--repo", str(root), "--cite", head, draft]) == 1
+    err = capsys.readouterr().err
+    assert "1 citation(s) point outside the repository (not shown)" in err
+    assert "sidecar" not in err
+
+
+def test_the_cli_names_the_draft_by_its_file_name_only(tmp_path, capsys):
+    folder = tmp_path / "private-folder"
+    folder.mkdir()
+    draft = folder / "draft.md"
+    draft.write_text("one\nsee audit/PLAN.md\n", encoding="utf-8")
+    assert tl.main([str(draft)]) == 1
+    err = capsys.readouterr().err
+    assert "  draft.md:2: " + tl.GITIGNORED in err
+    assert "private-folder" not in err and str(tmp_path) not in err
+    assert tl.main([str(folder / "missing.md")]) == 2
+    err = capsys.readouterr().err
+    assert "missing.md" in err and "private-folder" not in err
+
+
+def test_the_cli_names_stdin(monkeypatch, capsys):
+    stdin = io.TextIOWrapper(io.BytesIO("see audit/PLAN.md\n".encode("utf-8")))
+    monkeypatch.setattr(sys, "stdin", stdin)
+    assert tl.main(["-"]) == 1
+    assert "  <stdin>:1: " in capsys.readouterr().err
 
 
 def test_the_cli_reads_stdin(monkeypatch):

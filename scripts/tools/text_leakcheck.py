@@ -7,23 +7,27 @@
 A thin wrapper over the engine of the commit hooks (scripts/tools/git-hooks/checks.py)
 and its config.toml: e-mail addresses outside the allowlist, keys and tokens, home
 paths with a user name, public IP addresses and the terms of the local denylist are
-found by the same detectors, with the same settings, as in a commit. A text adds two
+found by the same detectors, with the same settings, as in a commit. A text adds three
 detectors of its own, passed to the engine next to its DETECTORS:
 
 - a path under a directory that .gitignore excludes (read from the repository's
   .gitignore, never listed here), since such a path names something that exists only
   on one machine;
 - an absolute path that starts with a drive letter (C:/..., D:\\...) or a mounted
-  drive (/mnt/d/...); a home directory with a user name is the engine's own finding.
+  drive (/mnt/d/...); a home directory with a user name is the engine's own finding;
+- a relative path that leaves the repository (../other-project/notes.md).
 
-Neither is in the engine's DETECTORS, so a commit does not get them: tracked code and
+None is in the engine's DETECTORS, so a commit does not get them: tracked code and
 documents name ignored directories as a matter of course (the .gitignore itself, a
-backup script writing into its own ignored folder, a virtual environment's python)
-and system paths such as C:\\Program Files; in a commit they describe the project, in
-an issue text they point into someone's machine.
+backup script writing into its own ignored folder, a virtual environment's python),
+system paths such as C:\\Program Files and ../ links between their own files; in a
+commit they describe the project, in an issue text they point into someone's machine.
 
 --cite COMMIT also checks that every `path:N` or `path:N-M` reference names a file
-that exists at COMMIT and has at least M (or N) lines.
+that exists at COMMIT and has at least M (or N) lines. A citation that points outside
+the repository (../x, /x, C:/x) is counted, not checked or printed.
+
+Findings name the draft by its base name only (or <stdin>), never by its folder.
 
 Settings used only here live in the [text] section of the same config.toml.
 Exit status: 0 clean, 1 findings, 2 usage or setup error. Private findings are
@@ -193,6 +197,7 @@ def ignored_ancestor(path: str, rules: Sequence[IgnoreRule]) -> str | None:
 
 GITIGNORED = "path under a gitignored directory"
 ABSOLUTE = "absolute path"
+OUTSIDE = "path outside the repository"
 
 # A URL's path is a path on its host, not in this repository.
 URL = re.compile(r"\b[A-Za-z][\w+.-]*://[^\s)\]>]*")
@@ -207,13 +212,25 @@ def _without_urls(line: str) -> str:
 
 
 def relative_paths(line: str) -> Iterable[str]:
-    """Each relative path in a line, slash-separated, `./` and sentence ends dropped."""
+    """Each relative path in a line, slash-separated, `./` and sentence ends dropped.
+    A path that climbs out with `../` is not in the repository: see find_outside."""
     for m in REL_PATH.finditer(_without_urls(line)):
         path = _slashes(m.group(1)).rstrip(TRAILING)
-        while path.startswith(("./", "../")):
-            path = path.split("/", 1)[1]
-        if "/" in path.rstrip("/"):
+        while path.startswith("./"):
+            path = path[2:]
+        if not path.startswith("../") and "/" in path.rstrip("/"):
             yield path
+
+
+# ../ (or ..\) once or more, then a real segment: ../other-project/notes.md, not the
+# ellipsis of prose (.../x) and not a bare ../ that names nothing.
+OUTSIDE_PATH = re.compile(r"(?<![\w.~:/\\@-])(?:\.\.[/\\])+\.?[\w@+-][\w.@+/\\-]*")
+
+
+def find_outside(line: str, ctx: checks.Context) -> Iterable[tuple[str, str]]:
+    """A relative path that leaves the repository names a place on someone's machine."""
+    for m in OUTSIDE_PATH.finditer(_without_urls(line)):
+        yield OUTSIDE, m.group(0).rstrip(TRAILING)
 
 
 def gitignored_detector(rules: Sequence[IgnoreRule], settings: TextSettings) -> checks.Detector:
@@ -280,13 +297,16 @@ def absolute_detector(settings: TextSettings) -> checks.Detector:
 
 # --------------------------------------------------------------------------- --cite
 
-# path:N or path:N-M (also with an en or em dash), where the path has a separator or a file extension (so that
-# localhost:5433 or postgres:16 is not one), and N is not a version (x.py:3.11).
+# path:N or path:N-M (also with an en or em dash), where the path has a separator or
+# a file extension (so that localhost:5433 or postgres:16 is not one), and N is not a
+# version (x.py:3.11).
 CITATION = re.compile(
-    r"(?<![\w.~:/\\@-])(?P<path>[\w.@+/\\-]*[\w@+-])"
+    r"(?<![\w.~:/\\@-])(?P<path>(?:[A-Za-z]:[\\/])?[\w.@+/\\-]*[\w@+-])"
     r":(?P<first>\d+)(?:[-\u2013\u2014](?P<last>\d+))?(?![\w]|\.\d|[-\u2013\u2014]\d)"
 )
 EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]*$")
+# A cited path that cannot be in the repository: ../x, /x, C:/x.
+NOT_IN_REPO = re.compile(r"^(?:\.\./|/|[A-Za-z]:/)")
 
 
 @dataclass(frozen=True)
@@ -317,7 +337,7 @@ def citations(text: str, where: str = "line {n}") -> list[Citation]:
 def resolve_commit(commit: str, repo: Path) -> str:
     found = checks._git(["rev-parse", "--verify", "--quiet", commit + "^{commit}"], repo)
     if found.returncode != 0:
-        raise checks.SetupError(f"--cite: {commit!r} is not a commit in {repo}")
+        raise checks.SetupError(f"--cite: {commit!r} is not a commit in the repository")
     return found.stdout.strip()
 
 
@@ -334,7 +354,11 @@ def check_citations(cited: Iterable[Citation], commit: str, repo: Path) -> list[
     when several have it, the reference is ambiguous."""
     short, lengths, problems, ambiguous = commit[:10], {}, [], {}
     by_name: dict[str, list[str]] | None = None
+    cited = list(cited)
+    outside = [c for c in cited if NOT_IN_REPO.match(c.path)]
     for c in cited:
+        if c in outside:
+            continue
         if c.path not in lengths:
             lengths[c.path] = _line_count(commit, c.path, repo)
             if lengths[c.path] is None and "/" not in c.path:
@@ -360,6 +384,9 @@ def check_citations(cited: Iterable[Citation], commit: str, repo: Path) -> list[
             problems.append(f"{c.where}: {c.reference} names no file at {short}")
         elif c.last > lines:
             problems.append(f"{c.where}: {c.reference} is past the end ({lines} lines at {short})")
+    if outside:
+        # Not checked, and not echoed: such a path is itself a place on someone's machine.
+        problems.append(f"{len(outside)} citation(s) point outside the repository (not shown)")
     return problems
 
 
@@ -372,8 +399,13 @@ def read_gitignore(repo: Path) -> list[IgnoreRule]:
 
 
 def detectors(rules: Sequence[IgnoreRule], settings: TextSettings) -> tuple:
-    """The engine's detectors, then the two a text adds."""
-    return (*checks.DETECTORS, gitignored_detector(rules, settings), absolute_detector(settings))
+    """The engine's detectors, then the three a text adds."""
+    return (
+        *checks.DETECTORS,
+        gitignored_detector(rules, settings),
+        absolute_detector(settings),
+        find_outside,
+    )
 
 
 def scan(
@@ -410,7 +442,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (AttributeError, ValueError):
             pass
     args = build_parser().parse_args(argv)
-    name = "stdin" if args.source == "-" else args.source
+    # Findings name the draft by its base name: its folder is a place on this machine,
+    # and the report may be pasted into a public log.
+    name = "<stdin>" if args.source == "-" else Path(args.source).name
     try:
         config = checks.load_config(args.config)
         ctx = checks.Context(config, checks.load_denylist(config, args.repo))
@@ -424,7 +458,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             private = {f.value for f in found if f.kind == GITIGNORED}
             cited = [c for c in citations(text, name + ":{n}") if c.path not in private]
             problems = check_citations(cited, commit, args.repo)
-    except (OSError, checks.SetupError, tomllib.TOMLDecodeError) as error:
+    except OSError as error:
+        place = Path(error.filename).name if error.filename else name
+        print(f"text_leakcheck: {place}: {error.strerror or 'cannot be read'}", file=sys.stderr)
+        return 2
+    except (checks.SetupError, tomllib.TOMLDecodeError) as error:
         print(f"text_leakcheck: {error}", file=sys.stderr)
         return 2
     if found:
