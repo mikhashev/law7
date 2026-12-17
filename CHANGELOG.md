@@ -8,6 +8,10 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-17
+
+Tagged for the HTTP transport security fix under *Security*; it also carries everything merged since 0.1.1. The data is still the 2026-02-11 public backup.
+
 ### Added
 
 - `scripts/tools/provenance/verify_sig.py`: checks a detached signature of publication.pravo.gov.ru (`/file/sig?eoNumber=…`) against its PDF in pure Python and reports the statuses defined in [docs/SCOPE.md](docs/SCOPE.md) section 1.4 with `law7.verify_sig@0.1.0`, keeping only an allowlist of the signer's certificate fields (no names, SNILS, personal INN or e-mail); `scripts/tools/provenance/capture_sample.py` records a stratified sample of PDFs and signatures in the provenance tables, on a database named only by `--database`, without keeping signature bytes in the database. Migration `014_signature_check_reason.sql` adds `signature_checks.reason`: after restoring the public backup, apply it after `013`. `docker/backup.sh` and `docker/check-backup.sh` refuse a dump that keeps signature bytes or signer fields outside the allowlist. New Python dependencies `gostcrypto` and `asn1crypto`: re-run `uv sync` ([#165](https://github.com/mikhashev/law7/pull/165)).
@@ -50,7 +54,7 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Security
 
-- The HTTP transport (`npm run start:http`) listened on every network interface without checking the `Host` header and without authentication, so another machine on the network, or a web page through DNS rebinding, could call every tool, including `fetch-and-ingest`, which runs the ingestion pipeline and writes to the database. It now listens on `127.0.0.1` and answers 403 to a `Host` other than `localhost`, `127.0.0.1` or `[::1]`. Another bind address needs `HOST` together with `ALLOWED_HOSTS` and `HTTP_AUTH_TOKEN` (a bearer token every request except `GET /health` must carry), and a public host name in `ALLOWED_HOSTS` needs `HTTP_AUTH_TOKEN` even on a loopback address, or the server refuses to start. Over HTTP, `fetch-and-ingest` is offered only with `HTTP_ENABLE_INGEST=1`. If you reached the HTTP server from another machine or through a proxy, set these variables as [docs/SETUP.md](docs/SETUP.md) describes; the stdio server is unchanged.
+- The HTTP transport (`npm run start:http`) listened on every network interface without checking the `Host` header and without authentication, so another machine on the network, or a web page through DNS rebinding, could call every tool, including `fetch-and-ingest`, which runs the ingestion pipeline and writes to the database. It now listens on `127.0.0.1` and answers 403 to a `Host` other than `localhost`, `127.0.0.1` or `[::1]`. Another bind address needs `HOST` together with `ALLOWED_HOSTS` and `HTTP_AUTH_TOKEN` (a bearer token every request except `GET /health` must carry), and a public host name in `ALLOWED_HOSTS` needs `HTTP_AUTH_TOKEN` even on a loopback address, or the server refuses to start. Over HTTP, `fetch-and-ingest` is offered only with `HTTP_ENABLE_INGEST=1`. If you reached the HTTP server from another machine or through a proxy, set these variables as [docs/SETUP.md](docs/SETUP.md) describes; the stdio server is unchanged ([#180](https://github.com/mikhashev/law7/pull/180)).
 - npm dependencies: all critical and all but one high `npm audit` advisory closed, including a forced `undici` 7.30.5 under the Qdrant client ([#91](https://github.com/mikhashev/law7/pull/91)); the last high advisory closed by zod 4 ([#96](https://github.com/mikhashev/law7/pull/96)).
 - Python dependencies: advisories for Pillow, filelock, urllib3, certifi and black closed ([#92](https://github.com/mikhashev/law7/pull/92)), and for soupsieve and pytest by the Python 3.11.5 floor and pytest 9 ([#95](https://github.com/mikhashev/law7/pull/95)).
 
@@ -123,6 +127,7 @@ First tagged release, at the end of Stage 1 (tool honesty). The data is the froz
 
 - CI for the MCP server and the data pipeline, with known-failure allowlist gates, and Dependabot ([f165fc6](https://github.com/mikhashev/law7/commit/f165fc6), [57528cb](https://github.com/mikhashev/law7/commit/57528cb)); the glossary citation checker ([0904eda](https://github.com/mikhashev/law7/commit/0904eda)); Python tests fixed ([45385c0](https://github.com/mikhashev/law7/commit/45385c0)) and the manual scraper scripts moved to `scripts/scrapers_manual` ([8a80af5](https://github.com/mikhashev/law7/commit/8a80af5)).
 
-[Unreleased]: https://github.com/mikhashev/law7/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/mikhashev/law7/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/mikhashev/law7/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/mikhashev/law7/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mikhashev/law7/releases/tag/v0.1.0
