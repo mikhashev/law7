@@ -15,19 +15,22 @@ Thanks for contributing to Law7. This page explains how to propose, verify, and 
 Every change sits at the end of one chain of reasoning. Read it top-down before changing behaviour; each link answers one question and points to the next:
 
 ```text
-VISION -> SCOPE -> ROADMAP -> ADR -> Issues -> PR -> code
-GLOSSARY: the vocabulary for every link above
+VISION -> SCOPE -> ROADMAP -> Issue -> options and decision -> GLOSSARY -> ADR -> code and tests -> PR -> CI and review -> merge -> SCOPE
+GLOSSARY: the vocabulary for every link above; new terms are written down before they are used
 ```
 
 1. [docs/VISION.md](docs/VISION.md) — **why** the project exists (`Phase 1` Russia PoC -> `Phase 2` global verifiable layer).
 2. [docs/SCOPE.md](docs/SCOPE.md) — **what is true today**, measured against the live database snapshot. Coverage counts live here and nowhere else; never invent or estimate counts from memory.
 3. [docs/ROADMAP.md](docs/ROADMAP.md) — the **stages** that come next, and *What We Are NOT Doing Right Now*. A stage with open work links to it through a label filter or an epic issue.
-4. [ADR](docs/adr/README.md) (architecture decision record) — **how a design question was settled**: the options considered, the choice, and why. ADRs live in `docs/adr/`; see [Proposing a Decision](#proposing-a-decision).
-5. [Issues](https://github.com/mikhashev/law7/issues) — **units of work**. A larger goal gets one epic issue that tracks its sub-issues (for example, [issue #120](https://github.com/mikhashev/law7/issues/120) for country adapters).
-6. **Pull request** — one focused change that references the issue it implements (see [Commits and Pull Requests](#commits-and-pull-requests)).
-7. Code, schemas, and tests.
+4. [Issues](https://github.com/mikhashev/law7/issues) — **units of work**, each with a *Done when*. A larger goal gets one epic issue that tracks its sub-issues (for example, [issue #120](https://github.com/mikhashev/law7/issues/120) for country adapters).
+5. **Options and decision** — when a question has more than one workable answer, the options are discussed in the issue and the maintainer decides.
+6. [docs/GLOSSARY.md](docs/GLOSSARY.md) — **new words first**. A change that introduces a project term adds its entry in the same pull request, before the ADR, comments and code use it.
+7. [ADR](docs/adr/README.md) (architecture decision record) — **how a design question was settled**: the options considered, the choice, and why. ADRs live in `docs/adr/`; see [Proposing a Decision](#proposing-a-decision).
+8. **Code, schemas, and tests** — the change itself, with tests that fail without it.
+9. **Pull request** — one focused change that references the issue it implements (see [Commits and Pull Requests](#commits-and-pull-requests)); merged after CI and review.
+10. **Back to SCOPE** — after the merge, what changed is measured and recorded in [docs/SCOPE.md](docs/SCOPE.md); a finished stage is marked in the ROADMAP.
 
-**Vocabulary for every link:** [docs/GLOSSARY.md](docs/GLOSSARY.md) is not a step in the chain but the words used in all of them, with the owner of each definition. Check it before naming a file, column, badge, or concept (for example, `snapshot` means a frozen state of the whole corpus, not a single article row; `Phase 1`/`Phase 2` are the product phases, while `Phase 0/7A/7C` are legacy labels not used in new text).
+**Vocabulary for every link:** [docs/GLOSSARY.md](docs/GLOSSARY.md) is read at every step and written wherever a new word appears, with the owner of each definition. Check it before naming a file, column, badge, or concept (for example, `snapshot` means a frozen state of the whole corpus, not a single article row; `Phase 1`/`Phase 2` are the product phases, while `Phase 0/7A/7C` are legacy labels not used in new text).
 
 Two core rules guide reviews:
 - **Refuse honestly rather than returning plausible-looking wrong answers.** When history or data is missing, state what is missing and why.

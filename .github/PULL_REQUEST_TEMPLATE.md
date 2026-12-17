@@ -19,6 +19,8 @@ Fixes #
 - [ ] My code follows the style guidelines in [CONTRIBUTING.md](https://github.com/mikhashev/law7/blob/main/CONTRIBUTING.md)
 - [ ] I have performed a self-review of my own code
 - [ ] I have updated relevant documentation (and verified `docs/GLOSSARY.md` with `scripts/tools/check_glossary.py` if docs changed)
+- [ ] Every new project term this PR introduces has a `docs/GLOSSARY.md` entry in this PR
+- [ ] If this PR changes what is true today, `docs/SCOPE.md` is updated from a measurement
 - [ ] Node CI gates pass (`python scripts/tools/ci/check_tsc.py` and `python scripts/tools/ci/check_vitest.py`)
 - [ ] Python CI gates pass (`uv run python scripts/tools/ci/check_ruff.py` and `uv run python scripts/tools/ci/check_pytest.py`)
 - [ ] Every claim in this PR description (test counts, legal citations, DB row checks) was verified directly
