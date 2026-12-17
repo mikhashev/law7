@@ -1260,6 +1260,117 @@ def _has_article_repeal_notice(article_text: str) -> bool:
     ))
 
 
+# The rows save_base_articles replaces: every stored row of the code_id, whatever its
+# version_date, so a base re-import also removes versions that the consolidation step
+# (version_manager.py) wrote for the same code. Whether the replace should keep those and
+# touch only the base version is an open question of issue #169; this keeps the old scope.
+BASE_IMPORT_DELETE_SQL = """
+    DELETE FROM code_article_versions
+    WHERE code_id = :code_id
+"""
+
+# Length limits of the VARCHAR columns that save_base_articles writes
+# (code_article_versions in docker/postgres/init.sql; source from migration 001).
+CODE_ARTICLE_VERSIONS_VARCHAR_LIMITS = {
+    "code_id": 50,
+    "article_number": 50,
+    "amendment_eo_number": 100,
+    "text_hash": 64,
+    "source": 50,
+}
+
+# How many problems an InvalidArticleBatch message lists before it only counts the rest.
+_MAX_LISTED_PROBLEMS = 10
+
+
+class InvalidArticleBatch(ValueError):
+    """A batch of articles that cannot be stored as it is; nothing was written."""
+
+
+def _prepare_base_article_rows(
+    code_id: str, articles: List[Dict[str, Any]], metadata: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """
+    Check every article and build the insert parameters before the table is touched.
+
+    Raises InvalidArticleBatch listing the problems when any row would fail the insert:
+    an empty batch, a missing key, an empty or non-string text or number, no version date,
+    or a value longer than its column.
+    """
+    original_date = metadata.get("original_date")
+    shared = {
+        "code_id": code_id,
+        "version_date": original_date,
+        "amendment_eo_number": metadata.get("eo_number"),
+        "amendment_date": original_date,
+        "is_current": True,
+        "text_hash": "",
+        "source": metadata.get("source", "unknown"),
+    }
+
+    problems: List[str] = []
+    if not articles:
+        problems.append("no articles to save")
+    if original_date is None:
+        problems.append("metadata has no original_date for version_date (NOT NULL)")
+    for column in ("code_id", "amendment_eo_number", "text_hash", "source"):
+        value = shared[column]
+        limit = CODE_ARTICLE_VERSIONS_VARCHAR_LIMITS[column]
+        if value is not None and len(str(value)) > limit:
+            problems.append(f"{column} is {len(str(value))} characters, the column holds {limit}")
+
+    rows: List[Dict[str, Any]] = []
+    for index, article in enumerate(articles):
+        where = f"article #{index}"
+        if not isinstance(article, dict):
+            problems.append(f"{where}: not a dictionary ({type(article).__name__})")
+            continue
+        missing = [
+            k for k in ("article_number", "article_text", "article_title") if k not in article
+        ]
+        if missing:
+            problems.append(f"{where}: missing {', '.join(missing)}")
+            continue
+        number = article["article_number"]
+        body = article["article_text"]
+        title = article["article_title"]
+        if not isinstance(number, str) or not number.strip():
+            problems.append(f"{where}: article_number is empty or not a string ({number!r})")
+            continue
+        where = f"{where} (article_number {number[:60]!r})"
+        limit = CODE_ARTICLE_VERSIONS_VARCHAR_LIMITS["article_number"]
+        if len(number) > limit:
+            problems.append(
+                f"{where}: article_number is {len(number)} characters, the column holds {limit}"
+            )
+        if not isinstance(body, str) or not body.strip():
+            problems.append(f"{where}: article_text is empty or not a string")
+        if title is not None and not isinstance(title, str):
+            problems.append(f"{where}: article_title is not a string ({type(title).__name__})")
+        if problems:
+            continue
+        rows.append(
+            {
+                **shared,
+                "article_number": number,
+                "article_text": body,
+                "article_title": title,
+                "is_repealed": _has_article_repeal_notice(body),
+            }
+        )
+
+    if problems:
+        listed = problems[:_MAX_LISTED_PROBLEMS]
+        more = len(problems) - len(listed)
+        suffix = f"; and {more} more" if more else ""
+        raise InvalidArticleBatch(
+            f"{code_id}: {len(problems)} problem(s) in {len(articles)} articles: "
+            + "; ".join(listed)
+            + suffix
+        )
+    return rows
+
+
 class BaseCodeImporter:
     """
     Import base legal code text from online sources.
@@ -1816,18 +1927,23 @@ class BaseCodeImporter:
                 result = self._import_single_code(part_code_id, part_metadata, source)
                 all_results.append(result)
 
-            # Return summary
+            # Return summary: the code imported only if every part did
             successful = sum(1 for r in all_results if r["status"] == "success")
             total_articles = sum(r.get("articles_saved", 0) for r in all_results)
-
-            return {
+            summary = {
                 "code_id": code_id,
-                "status": "success" if successful > 0 else "error",
+                "status": "success" if successful == len(all_results) else "error",
                 "parts_total": len(all_results),
                 "parts_successful": successful,
                 "total_articles_saved": total_articles,
                 "results": all_results,
             }
+            if summary["status"] != "success":
+                failed = [r["code_id"] for r in all_results if r["status"] != "success"]
+                summary["error"] = (
+                    f"{len(failed)} of {len(all_results)} parts not imported: {', '.join(failed)}"
+                )
+            return summary
 
         # Handle single-part codes
         return self._import_single_code(code_id, metadata, source)
@@ -1873,6 +1989,58 @@ class BaseCodeImporter:
 
         return True
 
+    def _save_and_report(
+        self,
+        code_id: str,
+        articles: List[Dict[str, Any]],
+        save_metadata: Dict[str, Any],
+        details: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        Save parsed articles and build the import result from what was actually stored.
+
+        The status is "success" only when the save returned the number of unique article
+        numbers that were parsed. A save that raises, or stores a different count, gives
+        status "error" with the counts and the reason.
+
+        Args:
+            code_id: Code identifier
+            articles: Parsed articles
+            save_metadata: Metadata passed to save_base_articles
+            details: Source details for the result (source, pages_fetched)
+
+        Returns:
+            Result dictionary
+        """
+        found = len(articles)
+        expected = len({a.get("article_number") for a in articles if isinstance(a, dict)})
+        result = {
+            "code_id": code_id,
+            **details,
+            "articles_found": found,
+            "articles_processed": found,
+            "articles_expected": expected,
+        }
+        try:
+            saved = self.save_base_articles(code_id, articles, save_metadata)
+        except Exception as e:
+            logger.error(f"[{code_id}] articles not saved: {e}")
+            return {
+                **result,
+                "status": "error",
+                "articles_saved": 0,
+                "error": f"Saving articles failed, stored articles left unchanged: {e}",
+            }
+        if saved != expected:
+            logger.error(f"[{code_id}] saved {saved} unique article numbers, parsed {expected}")
+            return {
+                **result,
+                "status": "error",
+                "articles_saved": saved,
+                "error": f"Saved {saved} unique article numbers, but {expected} were parsed",
+            }
+        return {**result, "status": "success", "articles_saved": saved}
+
     def _import_single_code(
         self, code_id: str, metadata: Dict[str, Any], source: str
     ) -> Dict[str, Any]:
@@ -1917,16 +2085,15 @@ class BaseCodeImporter:
 
                                 # Merge source into metadata
                                 save_metadata = {**metadata, "source": parsed.get("source", "kremlin.ru")}
-                                saved = self.save_base_articles(code_id, articles, save_metadata)
-                                return {
-                                    "code_id": code_id,
-                                    "status": "success",
-                                    "pages_fetched": len(html_pages),
-                                    "articles_found": len(articles),
-                                    "articles_processed": len(articles),
-                                    "articles_saved": saved,
-                                    "source": parsed.get("source", "kremlin"),
-                                }
+                                return self._save_and_report(
+                                    code_id,
+                                    articles,
+                                    save_metadata,
+                                    {
+                                        "pages_fetched": len(html_pages),
+                                        "source": parsed.get("source", "kremlin"),
+                                    },
+                                )
                             else:
                                 # Quality check failed, try next source
                                 logger.warning(f"Kremlin source quality check failed for {code_id}, trying next source")
@@ -1948,15 +2115,12 @@ class BaseCodeImporter:
 
                                 # Merge source into metadata
                                 save_metadata = {**metadata, "source": parsed.get("source", "pravo.gov.ru")}
-                                saved = self.save_base_articles(code_id, articles, save_metadata)
-                                return {
-                                    "code_id": code_id,
-                                    "status": "success",
-                                    "articles_found": len(articles),
-                                    "articles_processed": len(articles),
-                                    "articles_saved": saved,
-                                    "source": parsed.get("source", "pravo"),
-                                }
+                                return self._save_and_report(
+                                    code_id,
+                                    articles,
+                                    save_metadata,
+                                    {"source": parsed.get("source", "pravo")},
+                                )
                             else:
                                 # Quality check failed, try next source
                                 logger.warning(f"Pravo source quality check failed for {code_id}, trying next source")
@@ -1978,16 +2142,15 @@ class BaseCodeImporter:
 
                                 # Merge source into metadata
                                 save_metadata = {**metadata, "source": parsed.get("source", "government.ru")}
-                                saved = self.save_base_articles(code_id, articles, save_metadata)
-                                return {
-                                    "code_id": code_id,
-                                    "status": "success",
-                                    "pages_fetched": len(html_pages),
-                                    "articles_found": len(articles),
-                                    "articles_processed": len(articles),
-                                    "articles_saved": saved,
-                                    "source": parsed.get("source", "government"),
-                                }
+                                return self._save_and_report(
+                                    code_id,
+                                    articles,
+                                    save_metadata,
+                                    {
+                                        "pages_fetched": len(html_pages),
+                                        "source": parsed.get("source", "government"),
+                                    },
+                                )
                             else:
                                 # Quality check failed, try next source
                                 logger.warning(f"Government source quality check failed for {code_id}, trying next source")
@@ -2037,15 +2200,14 @@ class BaseCodeImporter:
                         articles = parsed.get("articles", [])
                         if articles:
                             save_metadata = {**metadata, "source": parsed.get("source", "pravo.gov.ru")}
-                            saved = self.save_base_articles(code_id, articles, save_metadata)
-                            return {
-                                "code_id": code_id,
-                                "status": "success",
-                                "articles_found": len(articles),
-                                "articles_processed": len(articles),
-                                "articles_saved": saved,
-                                "source": parsed.get("source", "pravo"),
-                            }
+                            # A failed save is returned, not raised: the except below
+                            # would treat it as a fetch failure and try the next source.
+                            return self._save_and_report(
+                                code_id,
+                                articles,
+                                save_metadata,
+                                {"source": parsed.get("source", "pravo")},
+                            )
 
                 elif src_name == "kremlin":
                     logger.info(f"Fetching Constitution from kremlin.ru: {src_value}")
@@ -2057,15 +2219,12 @@ class BaseCodeImporter:
                     articles = parsed.get("articles", [])
                     if articles:
                         save_metadata = {**metadata, "source": parsed.get("source", "kremlin.ru")}
-                        saved = self.save_base_articles(code_id, articles, save_metadata)
-                        return {
-                            "code_id": code_id,
-                            "status": "success",
-                            "articles_found": len(articles),
-                            "articles_processed": len(articles),
-                            "articles_saved": saved,
-                            "source": parsed.get("source", "kremlin"),
-                        }
+                        return self._save_and_report(
+                            code_id,
+                            articles,
+                            save_metadata,
+                            {"source": parsed.get("source", "kremlin")},
+                        )
 
             except Exception as e:
                 logger.warning(f"Failed to fetch from {src_name}: {e}")
@@ -2570,14 +2729,17 @@ class BaseCodeImporter:
         self, code_id: str, articles: List[Dict[str, Any]], metadata: Dict[str, Any]
     ) -> int:
         """
-        Save base articles to code_article_versions table.
+        Replace a code's stored articles in code_article_versions with these articles.
 
-        Uses "delete + upsert" strategy for data freshness:
-        1. Delete all existing articles for this code (clean slate)
-        2. Insert fresh articles using UPSERT (handles duplicates within batch)
-
-        The UPSERT handles cases where the same article number appears multiple
-        times across different pages (e.g., kremlin.ru pagination).
+        1. Check and build every row first (_prepare_base_article_rows); a bad row raises
+           InvalidArticleBatch before the table is touched.
+        2. In ONE transaction: delete the code's rows (scope: BASE_IMPORT_DELETE_SQL, every
+           version_date of the code_id), insert the new rows as one batch with UPSERT (the
+           same article number can appear on several source pages), and count the unique
+           article numbers stored.
+        3. Commit only when that count equals the number of unique article numbers in the
+           batch. Any failure rolls the transaction back, so the previous rows stay, and the
+           exception propagates to the caller.
 
         Args:
             code_id: Code identifier
@@ -2585,108 +2747,81 @@ class BaseCodeImporter:
             metadata: Metadata dictionary for this code
 
         Returns:
-            Number of articles saved
+            Number of unique article numbers stored for the code
+
+        Raises:
+            InvalidArticleBatch: a row failed the checks; nothing was written.
+            Exception: the database refused the batch; the transaction was rolled back.
         """
-        saved = 0
-        original_date = metadata.get("original_date")
+        rows = _prepare_base_article_rows(code_id, articles, metadata)
+        expected = len({row["article_number"] for row in rows})
 
-        # Step 1: Delete all existing articles for this code
+        insert_query = text("""
+            INSERT INTO code_article_versions (
+                code_id,
+                article_number,
+                version_date,
+                article_text,
+                article_title,
+                amendment_eo_number,
+                amendment_date,
+                is_current,
+                is_repealed,
+                text_hash,
+                source
+            ) VALUES (
+                :code_id,
+                :article_number,
+                :version_date,
+                :article_text,
+                :article_title,
+                :amendment_eo_number,
+                :amendment_date,
+                :is_current,
+                :is_repealed,
+                :text_hash,
+                :source
+            )
+            ON CONFLICT (code_id, article_number, version_date)
+            DO UPDATE SET
+                article_text = EXCLUDED.article_text,
+                article_title = EXCLUDED.article_title,
+                amendment_eo_number = EXCLUDED.amendment_eo_number,
+                is_current = EXCLUDED.is_current,
+                is_repealed = EXCLUDED.is_repealed,
+                text_hash = EXCLUDED.text_hash,
+                source = EXCLUDED.source
+        """)
+        count_query = text("""
+            SELECT COUNT(DISTINCT article_number) AS unique_count
+            FROM code_article_versions
+            WHERE code_id = :code_id
+            """)
+
         try:
             with get_db_connection() as conn:
-                delete_query = text(
-                    """
-                    DELETE FROM code_article_versions
-                    WHERE code_id = :code_id
-                """
-                )
-                result = conn.execute(delete_query, {"code_id": code_id})
-                deleted_count = result.rowcount
-                logger.info(f"Deleted {deleted_count} existing articles for {code_id}")
-                conn.commit()
+                with conn.begin():
+                    deleted = conn.execute(
+                        text(BASE_IMPORT_DELETE_SQL), {"code_id": code_id}
+                    ).rowcount
+                    conn.execute(insert_query, rows)
+                    saved = conn.execute(count_query, {"code_id": code_id}).scalar()
+                    if saved != expected:
+                        raise RuntimeError(
+                            f"{code_id}: {saved} unique article numbers stored after the "
+                            f"insert, {expected} expected; rolled back"
+                        )
         except Exception as e:
-            logger.error(f"Failed to delete existing articles for {code_id}: {e}")
-            return 0
+            logger.error(
+                f"Failed to replace articles for {code_id}, previous rows kept "
+                f"(transaction rolled back): {e}"
+            )
+            raise
 
-        # Step 2: Batch insert all articles in a single transaction
-        try:
-            with get_db_connection() as conn:
-                insert_query = text(
-                    """
-                    INSERT INTO code_article_versions (
-                        code_id,
-                        article_number,
-                        version_date,
-                        article_text,
-                        article_title,
-                        amendment_eo_number,
-                        amendment_date,
-                        is_current,
-                        is_repealed,
-                        text_hash,
-                        source
-                    ) VALUES (
-                        :code_id,
-                        :article_number,
-                        :version_date,
-                        :article_text,
-                        :article_title,
-                        :amendment_eo_number,
-                        :amendment_date,
-                        :is_current,
-                        :is_repealed,
-                        :text_hash,
-                        :source
-                    )
-                    ON CONFLICT (code_id, article_number, version_date)
-                    DO UPDATE SET
-                        article_text = EXCLUDED.article_text,
-                        article_title = EXCLUDED.article_title,
-                        amendment_eo_number = EXCLUDED.amendment_eo_number,
-                        is_current = EXCLUDED.is_current,
-                        is_repealed = EXCLUDED.is_repealed,
-                        text_hash = EXCLUDED.text_hash,
-                        source = EXCLUDED.source
-                """
-                )
-
-                # Prepare all parameters for batch insert
-                params_list = []
-                for article in articles:
-                    params = {
-                        "code_id": code_id,
-                        "article_number": article["article_number"],
-                        "version_date": original_date,
-                        "article_text": article["article_text"],
-                        "article_title": article["article_title"],
-                        "amendment_eo_number": metadata.get("eo_number"),
-                        "amendment_date": original_date,
-                        "is_current": True,
-                        "is_repealed": _has_article_repeal_notice(article["article_text"]),
-                        "text_hash": "",
-                        "source": metadata.get("source", "unknown"),
-                    }
-                    params_list.append(params)
-
-                # Single batch insert + commit
-                conn.execute(insert_query, params_list)
-                conn.commit()
-
-                # Get actual unique article count (UPSERT may have overwritten duplicates)
-                count_query = text(
-                    """
-                    SELECT COUNT(DISTINCT article_number) as unique_count
-                    FROM code_article_versions
-                    WHERE code_id = :code_id
-                    """
-                )
-                result = conn.execute(count_query, {"code_id": code_id})
-                saved = result.scalar()
-                logger.debug(f"Saved {len(params_list)} articles (UPSERT operations), {saved} unique article numbers")
-
-        except Exception as e:
-            logger.error(f"Failed to save articles for {code_id}: {e}")
-            return 0
-
+        logger.info(
+            f"Replaced articles for {code_id}: deleted {deleted} rows (all versions of the "
+            f"code), inserted {len(rows)} rows, {saved} unique article numbers"
+        )
         return saved
 
     def close(self):
@@ -3126,8 +3261,13 @@ def verify_with_consultant(code_id: str) -> Dict[str, any]:
         }
 
 
-def main():
-    """Main entry point."""
+def main() -> int:
+    """
+    Main entry point.
+
+    Returns the process exit status: 0 when every requested code imported (and for --list
+    and the help text), 1 when any requested code did not.
+    """
     parser = argparse.ArgumentParser(description="Import base legal codes from official sources")
     parser.add_argument("--code", choices=list(CODE_METADATA.keys()), help="Code to import")
     parser.add_argument("--all", action="store_true", help="Import all codes")
@@ -3179,7 +3319,7 @@ def main():
                     f"government={bool(metadata.get('government_url'))}"
                 )
             print()
-        return
+        return 0
 
     # Import codes
     with BaseCodeImporter() as importer:
@@ -3277,7 +3417,19 @@ def main():
                             print(f"Error: {verify_result.get('reason', 'Unknown')}")
             else:
                 print(f"Error: {result.get('error', 'Unknown error')}")
+                if "articles_found" in result:
+                    print(
+                        f"Articles Found: {result['articles_found']}, "
+                        f"Saved: {result.get('articles_saved', 0)}"
+                    )
+                for part_result in result.get("results", []):
+                    print(
+                        f"  {part_result['code_id']}: {part_result['status']}, "
+                        f"{part_result.get('articles_saved', 0)} articles saved"
+                        + (f" ({part_result['error']})" if part_result.get("error") else "")
+                    )
             print(f"{'='*60}")
+            return 0 if result["status"] == "success" else 1
 
         elif args.all:
             print("Importing all codes...")
@@ -3292,6 +3444,9 @@ def main():
             print(f"{'='*60}")
             successful = sum(1 for r in results if r["status"] == "success")
             print(f"Successful: {successful}/{len(results)}")
+            failed = [r for r in results if r["status"] != "success"]
+            for r in failed:
+                print(f"  Not imported: {r['code_id']}: {r.get('error', 'Unknown error')}")
 
             # Run consultant verification for all codes if requested
             if args.verify_consultant:
@@ -3310,9 +3465,12 @@ def main():
                     else:
                         print(f"  [---] {code_id}: Not in consultant.ru mapping")
 
+            return 1 if failed else 0
+
         else:
             parser.print_help()
+            return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
