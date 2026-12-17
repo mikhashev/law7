@@ -40,6 +40,15 @@ Two probes on 2026-09-14 draw the same border. The founding acts of 21 of the 23
 
 Consequences: for 22 of the 23 codes "signed" is unreachable in principle; a reconstruction of a code as of a date before the horizon rests on an unverifiable foundation (the base text and the early amendments), and because amendments address the text textually, an error in that foundation propagates silently through every later step. The horizon is a property of each country adapter, not a general assumption.
 
+### 1.2 Official bytes and derived text
+
+Two kinds of bytes get hashed, and only one of them may ever be normalised.
+
+- **Official artefact** — the bytes the source served: a PDF, a detached `.sig`, an XML or JSON response. It is hashed exactly as received and never normalised: no re-encoding, no line-ending conversion, no re-serialisation. A committed raw response goes under a `fixtures/official/` directory, which `.gitattributes` stores byte for byte on every platform.
+- **Derived text** — our extraction from an official artefact. It follows the **canonical bytes rule** `lf-utf8-nobom-v1`: UTF-8 without a byte-order mark, CRLF and lone CR turned into LF, nothing else changed. Its hash is computed after the rule is applied, and the rule's identifier is stored next to every derived hash, so a later version of the rule cannot silently invalidate old hashes. Implementation: `scripts/core/canonical_bytes.py`; test: `scripts/test/test_canonical_bytes.py` (the kremlin extractor run twice gives identical bytes; CRLF and BOM variants of the input give the same bytes).
+
+Measured 2026-12-17: no committed file is a verified official artefact. `scripts/samples/*.json` (publication.pravo.gov.ru, committed 2026-01-19) were not written by the committed `api_explorer.py`, which saves indented JSON while the samples are compact, and no request URI, retrieval time or hash was recorded for them. `document_detail_sample.json` is an HTML page whose original line endings are unknown: without `.gitattributes`, a commit from a `core.autocrlf=true` checkout turns CRLF into LF on the way into the index. `scripts/test/fixtures/` holds an excerpt cut from a web.archive.org capture and project-made JSON. All of them are derived text.
+
 ## 2. What this project is not
 
 - Not a legal advice system. It stores what the official publication said and what text results from applying published amendments. It does not decide which rule applies to a situation; transitional provisions are stored, not resolved.
