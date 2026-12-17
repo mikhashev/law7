@@ -95,6 +95,16 @@ robots rules, API terms).
 - For which documents (all, some types, some eras, a sample you checked):
 - Format (for example CAdES, XAdES, PAdES) and how a signature is fetched:
 
+## Personal Data in Artifacts
+
+Official artifacts can embed personal identifiers that the law does not require to be published,
+for example a signer's national identity or tax number or e-mail in a certificate, or an author's
+name in document metadata. law7 stores official texts as published but keeps such identifiers out
+of git, fixtures, manifests, public backups and logs.
+
+- Which official artifacts embed personal identifiers (signatures, certificates, metadata), and which ones:
+- What the jurisdiction's law says about republishing them (cite the act):
+
 ## Anchor Horizon (`anchor_horizon`)
 
 The earliest date for which the source offers an official machine-readable artifact of an act.
