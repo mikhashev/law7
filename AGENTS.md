@@ -24,4 +24,4 @@ uv run python scripts/tools/ci/check_pytest.py
 - **Refuse honestly.** When history or data is missing, say what is missing and why; never return a plausible-looking wrong answer.
 - **Every recorded claim carries its frame of reference** ([docs/SCOPE.md](docs/SCOPE.md) §2.1): instrument/version for measurements, source and retrieval date for external data.
 
-Commit/PR conventions: see [CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests).
+Commit/PR conventions: see [CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests). Commit with the hooks on (`git config core.hooksPath scripts/tools/git-hooks`, once per clone); never use `--no-verify` to get past a refusal: fix the text, or the pattern or `config.toml` setting together with its test.
