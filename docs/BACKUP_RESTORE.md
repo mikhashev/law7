@@ -79,7 +79,7 @@ docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/po
 - **NO guarantee of accuracy, completeness, or timeliness**
 - Always verify against original sources for official purposes
 
-The **software and database structure** are licensed under AGPL-3.0 with an additional permission under Section 7 (see [LICENSE](../LICENSE) and [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
+The **software and database structure** are licensed under AGPL-3.0-or-later with an additional permission under Section 7 (see [LICENSE](../LICENSE) and [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)).
 The **official legal texts themselves** are not objects of copyright under Russian law (Civil Code Article 1259(6)(1)).
 
 ## Creating Backups

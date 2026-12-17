@@ -68,12 +68,12 @@ Does the state itself publish the text in force on a given date (a consolidated 
   - [ ] PDF
   - [ ] Other (please specify):
 
-## Licence of the Texts (`data_license`) — Mandatory
+## License of the Texts (`data_license`) — Mandatory
 
-Name the licence under which the texts are published and link to the page where the source itself
+Name the license under which the texts are published and link to the page where the source itself
 states it. **A proposal without this cannot be assessed.**
 
-- Licence:
+- License:
 - Link to where the source states it:
 
 ## Terms on the Compilation Itself
@@ -88,7 +88,7 @@ robots rules, API terms).
 ## Signatures
 
 - [ ] Detached signatures are served
-- [ ] Signatures are embedded in the artefact
+- [ ] Signatures are embedded in the artifact
 - [ ] No signatures found
 - [ ] Unknown
 
@@ -97,15 +97,15 @@ robots rules, API terms).
 
 ## Anchor Horizon (`anchor_horizon`)
 
-The earliest date for which the source offers an official machine-readable artefact of an act.
+The earliest date for which the source offers an official machine-readable artifact of an act.
 Nothing earlier can be anchored to the source, only assumed.
 
 - Earliest date:
 - How you checked (URLs requested, date of the check):
 
-## Stable Artefacts
+## Stable Artifacts
 
-Which artefacts are immutable once published (for example the as-enacted text or the as-published
+Which artifacts are immutable once published (for example the as-enacted text or the as-published
 PDF), and which are re-served or re-serialised over time, so that they can only be hashed as
 "retrieved at time T"?
 

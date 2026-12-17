@@ -31,7 +31,7 @@ Russia is the first jurisdiction (`Phase 1` proof of concept), not the whole pro
 | Stage | Summary | Status |
 |---|---|---|
 | **Stage −1 — Anchor reconnaissance** | Probed `publication.pravo.gov.ru` liveness across eras, verified detached GOST CAdES-BES signatures (`/file/sig`) on sampled regional publications (not served on sampled federal ones), and tested third-party corpus verification against `legalize-uk`. | Done |
-| **Stage 0 — Public-repo hygiene** | Removed credential leak from debug logs, fixed AGPL-3.0 + Section 7 linking exception layout, enabled Dependabot (ignoring semver-major), added `v0.1.0` / `v0.1.1` tags, added GitHub Actions CI with version-pinned gates (`tsc`, `vitest`, `ruff`, `pytest`). | Done |
+| **Stage 0 — Public-repo hygiene** | Removed credential leak from debug logs, fixed AGPL-3.0-or-later + Section 7 linking exception layout, enabled Dependabot (ignoring semver-major), added `v0.1.0` / `v0.1.1` tags, added GitHub Actions CI with version-pinned gates (`tsc`, `vitest`, `ruff`, `pytest`). | Done |
 | **Stage 1 — MCP tool honesty** | Wired Zod input validation into `src/server.ts`, added explicit refusals (`history_available: false`, `code_available: false`, `article_found: false`, frozen-corpus notice), removed dead Redis and `use_hybrid` code, fixed regional KoAP SQL schema mismatch and Qdrant count. | Done |
 | **Stage 2 — Scope & Glossary** | Published measured [SCOPE.md](SCOPE.md) and owner-attributed [GLOSSARY.md](GLOSSARY.md) with an automated citation/format checker (`scripts/tools/check_glossary.py`). | Done |
 | **Stages 3.0a / 3.0c — Code anchors & horizon** | Anchored all consolidated code rows to their verified founding official acts and explicit referents (migrations `003` and `004`), added seed-drift tests, and documented the Russian anchor horizon (~2011/2012) and the `available` vs. `signed` split in [SCOPE.md](SCOPE.md). | Done |
@@ -118,4 +118,4 @@ To keep Phase 1 focused on provenance and verifiable history, pull requests in t
 
 ## Standing Commitments
 
-- **No monetization or paid tiers — ever.** Official legislation is public; Law7 stays free and open under AGPL-3.0 (with the Section 7 linking exception).
+- **No monetization or paid tiers — ever.** Official legislation is public; Law7 stays free and open under AGPL-3.0-or-later (with the Section 7 linking exception).

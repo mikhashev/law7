@@ -2,7 +2,7 @@
 
 **Status**: Conceptual / Proof-of-Concept
 **Current Phase**: Phase 1 (Russia-only operational)
-**License**: AGPL-3.0
+**License**: AGPL-3.0-or-later
 
 ## Mission
 
@@ -122,7 +122,7 @@ See [DISCLAIMER.md](DISCLAIMER.md). Key points:
 - This is NOT for official use
 - No guarantees of accuracy or completeness
 - Always consult qualified lawyers
-- AGPL-3.0 requires sharing modifications
+- AGPL-3.0-or-later requires sharing modifications
 
 ## Contributing
 

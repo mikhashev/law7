@@ -1,6 +1,6 @@
 """Canonical bytes rule for derived text (docs/SCOPE.md, "Official bytes and derived text").
 
-Applies to text we derive from an official artefact, never to the artefact itself:
+Applies to text we derive from an official artifact, never to the artifact itself:
 official bytes are hashed exactly as received. The rule's identifier is recorded next
 to every derived hash, so a later change to the rule cannot silently invalidate old ones.
 """
