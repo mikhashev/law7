@@ -56,3 +56,23 @@ default = "{git_common_dir}/info/private-denylist"
 types = ["feat", "fix", "docs", "test", "refactor", "perf", "build", "ci", "chore"]
 # A body longer than this (trailers not counted) warns; it does not refuse.
 body_max_lines = 15
+
+[text]
+# Read only by scripts/tools/text_leakcheck.py, the check of an issue or PR text.
+# Gitignored directories whose contents are generated or standard, so that a path
+# inside one names nothing private (.venv/Scripts/python.exe, dist/index.js);
+# fnmatch patterns, matched against the directory's name.
+public_ignored_dirs = [
+    "node_modules", "dist", "build", "__pycache__", "*.egg-info", ".eggs",
+    ".venv", "venv", "env", "ENV", ".pytest_cache", "htmlcov",
+]
+# Single files under a gitignored directory that every user of a tool has, named by
+# the tool's own documentation (a local settings file), not by this project.
+public_ignored_files = [".claude/settings.json", ".claude/settings.local.json"]
+# Drive-letter paths that name a system location or a placeholder, not someone's
+# machine: compared case-insensitively with what follows the drive (C:\Program Files\,
+# C:/path/to/). A segment such as <user> always makes a path a placeholder.
+# A prefix matches whole path segments only (C:\WindowsBackup is not C:\Windows).
+public_absolute_prefixes = [
+    "Program Files", "Program Files (x86)", "ProgramData", "Windows", "path/to",
+]
