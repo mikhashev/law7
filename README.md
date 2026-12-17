@@ -1,11 +1,11 @@
 ![Law7 Logo](logo/law7_minimal_3.png)
 
-# Law7 MCP - Up-to-date Legal Documents For AI Assistants
+# Law7 MCP - Verifiable Legal Documents For AI Assistants
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-orange)](package.json)
 
-> **Current state, roadmap, and vocabulary.** What this repository actually contains today, measured against the live database, is in [docs/SCOPE.md](docs/SCOPE.md); what comes next (and what is out of scope) is in [docs/ROADMAP.md](docs/ROADMAP.md); the words the project uses in a specific sense are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md) and open [Issues](https://github.com/mikhashev/law7/issues) (`good first issue` / `help wanted`). Numbers elsewhere in this README are updated by re-measuring, and SCOPE.md wins if they disagree.
+> **Current state, roadmap, and vocabulary.** What this repository actually contains today, measured against the live database, is in [docs/SCOPE.md](docs/SCOPE.md); what comes next (and what is out of scope) is in [docs/ROADMAP.md](docs/ROADMAP.md); the words the project uses in a specific sense are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md) and open [Issues](https://github.com/mikhashev/law7/issues) (`good first issue` / `help wanted`). All coverage counts live in [docs/SCOPE.md](docs/SCOPE.md).
 
 ## Without Law7
 
@@ -14,23 +14,23 @@ AI assistants rely on outdated training data for laws:
 - LLMs use training data from years ago
 - Hallucinated legal articles that don't exist
 - Generic answers without specific legal citations
-- Unable to track legal changes or amendments
+- Unable to inspect official source records or verify what is missing
 
 ## With Law7
 
-Law7 MCP pulls up-to-date, version-specific legal documents directly from official government sources and places them into your AI conversation.
+Law7 MCP serves legal documents and consolidated code articles sourced from official Russian government portals directly into your AI conversation, and refuses explicitly when historical versions or codes are not present in the local database.
 
 Ask questions like:
 
 ```
-What are the notice periods for terminating an employment contract in Russia?
+What are the notice periods for terminating an employment contract in Russia (Labor Code Article 80)?
 ```
 
 ```
-What changes were made to the Russian Labor Code in 2025?
+Search official Russian legal acts mentioning "трудовой договор".
 ```
 
-Law7 fetches current legal documents right into your AI's context. No tab-switching, no hallucinated articles, no outdated legal information.
+> **Snapshot notice:** The public database backup is frozen at **2026-02-06** and `amendment_applications` is currently empty (point-in-time historical reconstruction is planned for Stage 4 — see [docs/SCOPE.md](docs/SCOPE.md) and [docs/ROADMAP.md](docs/ROADMAP.md)). Queries with `as_of_date` refuse honestly (`history_available: false`) rather than misrepresenting imported text as a past wording.
 
 ## Legal Disclaimer
 
@@ -43,17 +43,22 @@ Law7 fetches current legal documents right into your AI's context. No tab-switch
 
 ## Installation
 
-### Claude Desktop
+> **Prerequisites:** Node.js **22.12+** (CI runs Node 24), Python **3.11.5+** with [uv](https://docs.astral.sh/uv/), and Docker with Compose v2 (`docker compose`). First set up PostgreSQL and restore the public backup (see [Quick Start (Development)](#quick-start-development) and [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md)).
+
+### Claude Desktop / Claude Code
 
 <details>
 <summary><b>Quick Start (Recommended)</b></summary>
 
 ```bash
-# Build the server
-npm run build
+# 1. Configure database credentials (must match docker/.env)
+cp .env.example .env
 
-# Add to Claude Desktop
-claude mcp add law7 --node \path\to\folder\law7\dist\index.js
+# 2. Install dependencies and build the MCP server
+npm ci && npm run build
+
+# 3. Register with Claude Code CLI
+claude mcp add law7 -- node /path/to/law7/dist/index.js
 ```
 
 </details>
@@ -61,9 +66,11 @@ claude mcp add law7 --node \path\to\folder\law7\dist\index.js
 <details>
 <summary><b>Detailed Instructions</b></summary>
 
-**Step 1: Build and Test the Server**
+**Step 1: Configure `.env`, Install, and Build**
 
 ```bash
+cp .env.example .env   # set DB_PASSWORD to match docker/.env
+npm ci
 npm run build
 npm start
 ```
@@ -84,15 +91,16 @@ Option A - Via config file (`C:\Users\<user>\AppData\Roaming\Claude\claude_deskt
 }
 ```
 
-**Important**: The `mcpServers` is an **object**, not an array. Each server is a key with `command` and `args` properties.
+**Important**: `mcpServers` is an **object**, not an array. Each server is a key with `command` and `args` properties.
 
 **Step 3: Test with Claude Desktop**
 
-Once added, the law7 MCP server appears in your chat with these tools:
-- `list-countries` - List available countries
-- `get-statistics` - Get database statistics
-- `query-laws` - Search legal documents by text
-- `get-law` - Get specific document by eo_number
+Once added, the law7 MCP server appears in your chat with tools including:
+- `list-countries` - List supported jurisdictions
+- `get-statistics` - Get live database statistics and snapshot date
+- `query-laws` - Keyword search over legal documents
+- `get-law` - Retrieve a specific document by `eo_number`
+- `get-article-version` - Inspect stored consolidated code articles
 
 **Example query**:
 ```
@@ -119,43 +127,39 @@ Currently only Russia is supported, but you can specify for clarity:
 What are the labor laws in Russia regarding overtime?
 ```
 
-### Query Historical Versions
+### Historical Versions (`as_of_date`)
 
-Ask for specific dates to get historical legal versions:
-
-```
-What was the Russian Labor Code article 80 text on January 1, 2024?
-```
+Point-in-time historical reconstruction is not yet populated in the public backup (`amendment_applications` is empty; see [docs/SCOPE.md](docs/SCOPE.md)). Passing `as_of_date` to `get-article-version` returns an explicit refusal (`history_available: false`) instead of presenting imported text as a past wording; omit `as_of_date` to inspect the stored imported text.
 
 ## Available Tools
 
-Law7 MCP provides the following 13 tools that AI assistants can use (as of the 2026-02-11 snapshot, measured 2026-09-14):
+See [docs/SCOPE.md](docs/SCOPE.md) for the measured tool count and per-tool data availability.
 
 | Tool | Description |
 |------|-------------|
-| `query-laws` | Search legal documents by semantic/keyword search |
-| `get-law` | Retrieve specific document by eo_number |
+| `query-laws` | Keyword search over legal documents (`document_content.full_text` via PostgreSQL Russian full-text search: `to_tsvector` / `plainto_tsquery`; semantic/hybrid search is not implemented in Phase 1) |
+| `get-law` | Retrieve specific document by `eo_number` |
 | `list-countries` | List supported countries (currently Russia) |
-| `get-statistics` | Get database statistics |
-| `get-code-structure` | Get structure of consolidated legal codes |
-| `get-article-version` | Get article version at specific date |
-| `trace-amendment-history` | Track amendment history of articles |
-| `search-regional-law` | Search regional Russian legislation (laws, decrees, resolutions, regional codes) |
-| `get-regional-koap-article` | Get a specific article from a regional Administrative Code (KoAP) |
+| `get-statistics` | Get live database statistics, snapshot date, and content coverage |
+| `get-code-structure` | Get structure and article list of consolidated legal codes |
+| `get-article-version` | Retrieve stored imported article text (or refuse explicitly for `as_of_date` when history is unavailable) |
+| `trace-amendment-history` | Report amendment history status (`history_available: false` until consolidation runs) |
+| `search-regional-law` | Search regional Russian legislation (tables currently empty — returns honest empty result) |
+| `get-regional-koap-article` | Retrieve a regional KoAP article (tables currently empty — returns honest empty result) |
 | `search-court-decisions` | Search Supreme Court and Constitutional Court decisions |
-| `get-supreme-court-resolution` | Get a specific Supreme Court plenary resolution |
+| `get-supreme-court-resolution` | Retrieve a specific Supreme Court plenary resolution |
 | `search-interpretations` | Search official ministry interpretations (letters, guidance) |
-| `fetch-and-ingest` | Fetch legal documents from external sources (kremlin.ru) and ingest into the database |
+| `fetch-and-ingest` | Fetch legal documents from external sources (`kremlin.ru`) and ingest into the database |
 
 ## Architecture
 
-This project uses a **hybrid architecture** with two separate components:
+This project uses two separate components sharing a local database:
 
-- **Data Pipeline (Python)**: Crawls, parses, and indexes legal documents into local database
-- **MCP Server (TypeScript)**: Queries the local database and serves results to AI assistants
+- **Data Pipeline (Python)**: Crawls, parses, and loads legal documents into PostgreSQL (and optional Qdrant vectors)
+- **MCP Server (TypeScript)**: Queries PostgreSQL and serves results to AI assistants over MCP
 
 ```
-Python Pipeline → PostgreSQL + Qdrant → TypeScript MCP Server → AI
+Python Pipeline → PostgreSQL (+ Qdrant) → TypeScript MCP Server → AI
 ```
 
 ### Components
@@ -166,101 +170,84 @@ Python Pipeline → PostgreSQL + Qdrant → TypeScript MCP Server → AI
 | MCP Server | TypeScript | `/src` |
 | Docker | Compose | `/docker` |
 
-## Phase 1: Current Implementation (Russia)
+## Phase 1: Proof of Concept (Russia, Centralized)
 
-**Status**: Operational
+**Status**: Operational (see [docs/SCOPE.md](docs/SCOPE.md) for exact measured counts of documents, extracted annotations, code articles, court decisions, interpretations, and tests)
 
-As of the 2026-02-11 snapshot (measured 2026-09-14):
+- **Database Backup**: [Download (218 MB)](https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing) — `law7_backup_20260211_014519.tar.gz`, `SHA256: 70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`
+- **Official Sources**:
+  - [publication.pravo.gov.ru](http://publication.pravo.gov.ru/) — Official Russian legal publication portal (primary metadata & PDFs)
+  - [kremlin.ru](http://kremlin.ru/) — Constitution and federal codes
+  - [government.ru](http://government.ru/) — Government resolutions and federal codes
+- **Registered Consolidated Codes** (all imported except `KAS_RF`, which is tracked in [issue #81](https://github.com/mikhashev/law7/issues/81)):
+  - Constitution (`KONST_RF`), Civil Code (`GK_RF`, `GK_RF_2`–`4`), Criminal Code (`UK_RF`), Labor Code (`TK_RF`), Tax Code (`NK_RF`, `NK_RF_2`), Family/Housing/Land codes (`SK_RF`, `ZhK_RF`, `ZK_RF`), Administrative Code (`KoAP_RF`), Procedure Codes (`GPK_RF`, `APK_RF`, `UPK_RF`), Budget/Urban Planning/Criminal Executive (`BK_RF`, `GRK_RF`, `UIK_RF`), Air/Water/Forest (`VZK_RF`, `VDK_RF`, `LK_RF`), and Administrative Procedure Code (`KAS_RF`, pending).
 
-- **Documents**: 1,136,605 Russian legal documents (2019-2026)
-- **Content Coverage**: 47,871 documents with full text (4.2%)
-- **Code Articles**: 6,232 articles across 22 of 23 consolidated legal codes
-- **Embeddings**: 265 semantic vectors (test data - full embeddings pending)
-- **Database Backup**: [Download (218 MB)](https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing) - `SHA256: 70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`
-- **Sources**:
-  - [pravo.gov.ru](http://pravo.gov.ru/) - Official Russian legal publication portal (primary)
-  - [kremlin.ru](http://kremlin.ru/) - Presidential decrees, Constitution
-  - [government.ru](http://government.ru/) - Government resolutions, procedure codes
-- **Codes**: 22 of 23 consolidated Russian legal codes imported:
-  - Constitution (KONST_RF)
-  - Civil Code (4 parts: GK_RF, GK_RF_2/3/4)
-  - Criminal Code (UK_RF)
-  - Labor Code (TK_RF)
-  - Tax Code (2 parts: NK_RF, NK_RF_2)
-  - Family, Housing, Land codes (SK_RF, ZhK_RF, ZK_RF)
-  - Administrative Code (KoAP_RF)
-  - Procedure Codes (GPK_RF, APK_RF, UPK_RF)
-  - Budget, Urban Planning, Criminal Executive codes (BK_RF, GRK_RF, UIK_RF)
-  - Environmental codes (VZK_RF - Air, VDK_RF - Water, LK_RF - Forest)
-  - Pending: Administrative Procedure Code (KAS_RF) - not yet imported
-
-**Quick Start Pipeline:**
-1. **Import Base Codes** (~6 hours) - 22 of 23 core legal codes (6,232 articles) - Civil, Labor, Criminal, etc.
-2. **Document Sync** (partial: ~6h, full: 100+h) - Amendment documents from official sources (optional)
-3. **Content + Embeddings** (~2-3 hours) - Extract text and generate vectors (optional)
-
-**For most users**: Step 1 gives you the essential legal codes. Steps 2-3 add amendment coverage.
-
-See [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) for complete data pipeline documentation.
+See [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) for pipeline commands and [docs/ROADMAP.md](docs/ROADMAP.md) for active Phase 1 stages (Stage 3 provenance → Stage 4 consolidation).
 
 ## Phase 2: Future Vision (Global)
 
-**Status**: Planned - See [docs/VISION.md](docs/VISION.md)
+**Status**: Planned — see [docs/VISION.md](docs/VISION.md) and [docs/ROADMAP.md](docs/ROADMAP.md)
 
-- Multi-country support
-- Decentralized data distribution (IPFS, libp2p)
-- Community verification system
-- Country adapter pattern for adding new jurisdictions
+- Multi-country support via per-jurisdiction source adapters
+- Transport-neutral distributed verification and third-party mirrors (signed manifests + official source hashes)
 - Delta updates and change tracking
 
 ## Quick Start (Development)
 
-> **Note**: Default ports are PostgreSQL **5433**, Qdrant **6333** (to avoid conflicts with other projects).
+> **Note**: Default ports are PostgreSQL **5433** and Qdrant **6333** (non-default ports avoid local conflicts).
 
 ### Option A: Restore from Backup (Recommended - ~5 minutes)
 
-Skip the data sync and use the pre-built database:
+Skip the data sync and restore the pre-built database:
 
 ```bash
-# 1. Download backup (218 MB)
+# 1. Download backup (218 MB) and place .tar.gz in docker/backups/
 #    https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing
 
-# 2. Start Docker services
+# 2. Configure credentials (keep root .env and docker/.env passwords in sync)
+cp .env.example .env
+cp docker/.env.example docker/.env
+
+# 3. Start Docker services and restore backup
 cd docker
-docker-compose up -d
-
-# 3. Restore backup (place .tar.gz in docker/backups/ directory)
+docker compose up -d
 ./restore.sh law7_backup_20260211_014519
+cd ..
 
-# 4. Start MCP server
-npm install && npm run build && npm start
+# 4. Apply post-restore SQL migrations (003-004 schema alignment, 005-012 audited article fixes)
+#    See docs/BACKUP_RESTORE.md for exact psql commands and unmigrated vs. migrated notes
+
+# 5. Build and start MCP server
+npm ci && npm run build && npm start
 ```
 
 ### Option B: Fresh Installation (from official sources)
 
-#### 1. Start Docker Services
+#### 1. Configure Environment & Start Docker Services
 
 ```bash
-cd docker
-docker-compose up -d
+cp .env.example .env
+cp docker/.env.example docker/.env
+cd docker && docker compose up -d && cd ..
 ```
 
-#### 2. Run Initial Data Sync (Python)
+#### 2. Run Base Code Import or Data Sync (Python)
 
 ```bash
-# Using uv
-uv run python scripts/sync/initial_sync.py
+uv sync
+uv run python scripts/import/import_base_code.py --all
+# See docs/DATA_PIPELINE.md for metadata sync and known --start-date limitations
 ```
 
-### 3. Start MCP Server (TypeScript)
+#### 3. Build and Start MCP Server (TypeScript)
 
 ```bash
-npm install
+npm ci
 npm run build
 npm start
 ```
 
-### 4. Test with MCP Inspector
+#### 4. Test with MCP Inspector
 
 ```bash
 npx @modelcontextprotocol/inspector node dist/index.js
