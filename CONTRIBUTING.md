@@ -147,4 +147,4 @@ If you use AI coding assistants, see [docs/AI_WORKFLOW.md](docs/AI_WORKFLOW.md).
 ## Code of Conduct & License
 
 - Participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- By contributing, you agree that your contributions are licensed under the repository's [AGPL-3.0 license](LICENSE) with the Section 7 linking exception ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)). No CLA or copyright assignment is required.
+- By contributing, you agree that your contributions are licensed under the repository's [AGPL-3.0-or-later license](LICENSE) with the Section 7 linking exception ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)). No CLA or copyright assignment is required.

@@ -73,7 +73,7 @@ how far back each country can be verified, are defined in [docs/GLOSSARY.md](doc
 | Russia | `Phase 1` proof of concept (frozen snapshot, see [SCOPE](docs/SCOPE.md)) | [publication.pravo.gov.ru](http://publication.pravo.gov.ru/), [kremlin.ru](http://kremlin.ru/), [government.ru](http://government.ru/) |
 | Other countries | Open for proposals | [Propose a country](https://github.com/mikhashev/law7/issues/new?template=country_proposal.md) |
 
-A country proposal is research about a jurisdiction's official sources: licence, API, signatures
+A country proposal is research about a jurisdiction's official sources: license, API, signatures
 and anchor horizon. It is an issue, not code. Pull requests that add a country's code open once
 Stage 3 provenance, the adapter kit and a maintainer-run pilot adapter are in place; progress is
 tracked in the [country adapters epic](https://github.com/mikhashev/law7/issues/120). The

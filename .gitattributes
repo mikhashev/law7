@@ -1,5 +1,5 @@
 # Line endings and byte fidelity. The rule behind this file is in docs/SCOPE.md
-# ("Official bytes and derived text"): official artefacts are hashed exactly as
+# ("Official bytes and derived text"): official artifacts are hashed exactly as
 # received and never normalised; derived text follows the canonical bytes rule
 # (UTF-8 without BOM, LF). Without this file, core.autocrlf=true on Windows
 # rewrites LF to CRLF on checkout and changes the sha256 of every text file.

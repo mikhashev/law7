@@ -49,9 +49,9 @@ While we strive to use official government sources (such as pravo.gov.ru, kremli
 - **Official legal acts & court decisions (Russia):** Under Article 1259(6)(1) of the Civil Code of the Russian Federation (Part 4), official documents of state bodies and courts are not objects of copyright and may be collected, stored, and redistributed; we attribute the official source (`pravo.gov.ru`, `kremlin.ru`, `government.ru`, official court portals) as project policy.
 - **Personal data:** Official acts and decisions may contain personal data (e.g., names in award or pardon decrees, Constitutional Court applicants); Law7 stores them only as published by the official source, does not enrich them, and collects no user telemetry or personal data.
 
-## AGPL-3.0 License
+## AGPL-3.0-or-later License
 
-This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0) with an additional permission under Section 7 (see [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)). This means:
+This project is licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later) with an additional permission under Section 7 (see [LICENSE-EXCEPTION.md](../LICENSE-EXCEPTION.md)). This means:
 
 - The source code is freely available
 - Any modifications must be shared under the same license
