@@ -209,6 +209,8 @@ def test_a_quoted_person_from_the_denylist_warns():
     assert report.warnings[0].startswith("line 3: quoted person")
     assert "Jan" not in report.warnings[0]
     assert check(message).warnings == []
+    attribution = "fix(x): y\n\nJane's call: one control here is enough.\n"
+    assert check(attribution, deny="person: Jane").warnings == []
 
 
 @pytest.mark.parametrize(
@@ -229,8 +231,6 @@ def test_a_body_line_starting_with_a_hash_warns_because_an_editor_drops_it():
     report = check("fix: x\n\nIt refuses a bare\n" + H + "N that names nothing.\n")
     assert report.refusals == []
     assert len(report.warnings) == 1 and report.warnings[0].startswith("line 4:")
-    attribution = "fix(x): y\n\nJane's call: one control here is enough.\n"
-    assert check(attribution, deny="person: Jane").warnings == []
 
 
 # ------------------------------------------------------------------------------ CLI

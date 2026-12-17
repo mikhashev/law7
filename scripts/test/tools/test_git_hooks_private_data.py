@@ -230,6 +230,17 @@ def test_the_name_of_an_added_file_is_checked():
     assert [f.where for f in empty] == ["docs/sidecar.md (file name)"]
 
 
+def test_content_that_looks_like_a_diff_header_does_not_replace_the_file_name():
+    # An added line "++ x" appears in the diff as "+++ x"; inside a hunk it is content.
+    tricky = new_file("docs/sidecar-notes.md", "plain line", "++ innocent content")
+    assert checks.new_paths(tricky) == ["docs/sidecar-notes.md"]
+    assert [f.where for f in checks.scan_diff(tricky, ctx("sidecar"))] == [
+        "docs/sidecar-notes.md (file name)"
+    ]
+    fixture = new_file("scripts/test/fixtures/official/sidecar.html", "++ docs/other.md", "plain")
+    assert checks.scan_diff(fixture, ctx("sidecar")) == []
+
+
 def test_the_name_of_a_renamed_file_is_checked_and_an_old_name_is_not():
     renamed = (
         "diff --git a/docs/notes.md b/docs/sidecar.md\nsimilarity index 100%\n"

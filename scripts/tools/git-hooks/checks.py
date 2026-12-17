@@ -411,7 +411,7 @@ def added_lines(diff: str) -> list[tuple[str, int, str]]:
 def new_paths(diff: str) -> list[str]:
     """Paths a unified diff creates: added, copied or renamed files (a name is public too)."""
     out: list[str] = []
-    header, path, new = "", "", False
+    header, path, new, in_hunk = "", "", False, False
 
     def flush() -> None:
         if not new:
@@ -427,7 +427,11 @@ def new_paths(diff: str) -> list[str]:
         raw = raw.rstrip("\r")
         if raw.startswith("diff --git "):
             flush()
-            header, path, new = raw, "", False
+            header, path, new, in_hunk = raw, "", False, False
+        elif raw.startswith("@@"):
+            in_hunk = True  # from here on, lines are file content, not headers
+        elif in_hunk:
+            continue
         elif raw.startswith("new file mode"):
             new = True
         elif raw.startswith(("rename to ", "copy to ")):
