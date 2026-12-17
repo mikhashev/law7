@@ -22,7 +22,7 @@ GLOSSARY: the vocabulary for every link above
 1. [docs/VISION.md](docs/VISION.md) — **why** the project exists (`Phase 1` Russia PoC -> `Phase 2` global verifiable layer).
 2. [docs/SCOPE.md](docs/SCOPE.md) — **what is true today**, measured against the live database snapshot. Coverage counts live here and nowhere else; never invent or estimate counts from memory.
 3. [docs/ROADMAP.md](docs/ROADMAP.md) — the **stages** that come next, and *What We Are NOT Doing Right Now*. A stage with open work links to it through a label filter or an epic issue.
-4. **ADR** (architecture decision record) — **how a design question was settled**: the options considered, the choice, and why. ADRs will live in `docs/adr/` (planned, [issue #118](https://github.com/mikhashev/law7/issues/118)).
+4. [ADR](docs/adr/README.md) (architecture decision record) — **how a design question was settled**: the options considered, the choice, and why. ADRs live in `docs/adr/`; see [Proposing a Decision](#proposing-a-decision).
 5. [Issues](https://github.com/mikhashev/law7/issues) — **units of work**. A larger goal gets one epic issue that tracks its sub-issues (for example, [issue #120](https://github.com/mikhashev/law7/issues/120) for country adapters).
 6. **Pull request** — one focused change that references the issue it implements (see [Commits and Pull Requests](#commits-and-pull-requests)).
 7. Code, schemas, and tests.
@@ -32,6 +32,10 @@ GLOSSARY: the vocabulary for every link above
 Two core rules guide reviews:
 - **Refuse honestly rather than returning plausible-looking wrong answers.** When history or data is missing, state what is missing and why.
 - **Every recorded claim carries its frame of reference** ([docs/SCOPE.md](docs/SCOPE.md) §2.1): instrument/version for measurements, source and retrieval date for external data.
+
+## Proposing a Decision
+
+A design question with more than one workable answer (a manifest format, a schema shape, an adapter contract) is settled in an architecture decision record. Discuss it in an issue first, then open a pull request that copies [docs/adr/TEMPLATE.md](docs/adr/TEMPLATE.md) to `docs/adr/NNNN-short-title.md` with `status: proposed`. Keep the placeholder `NNNN`: the maintainer assigns the next free number when merging and sets `status: accepted`. An accepted ADR is not edited; a new ADR supersedes it and links back. The full process and the index are in [docs/adr/README.md](docs/adr/README.md).
 
 ## Set Up and Run the Checks
 
