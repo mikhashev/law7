@@ -62,9 +62,10 @@ function formatDocument(doc: any): string {
 export async function executeQueryLaws(input: QueryLawsInput): Promise<string> {
   const { country_code, query, max_results } = input;
 
-  // Keyword-only search (PostgreSQL full-text / trigram). Semantic search is not
-  // wired up: the MCP server has no embedding generation, so the vectors in
-  // Qdrant are never read. See Stage 6+ of the roadmap.
+  // Keyword-only search (PostgreSQL Russian full-text search via to_tsvector /
+  // plainto_tsquery, with OR fallback via to_tsquery over document_content.full_text).
+  // Semantic search is not wired up: the MCP server has no embedding generation,
+  // so the vectors in Qdrant are never read. See Stage 6+ of the roadmap.
   const results = await searchDocuments(query, max_results, undefined, country_code);
 
   if (results.length === 0) {
@@ -90,7 +91,9 @@ export const queryLawsTool: Tool = {
   name: 'query-laws',
   description: `Search for INDIVIDUAL legal documents (laws, decrees, resolutions, court decisions, regulations) using full-text search.
 
-SEARCH IS KEYWORD-ONLY (PostgreSQL full-text / trigram matching over document text).
+SEARCH IS KEYWORD-ONLY (PostgreSQL Russian full-text search: to_tsvector /
+plainto_tsquery over document_content.full_text, with an OR fallback via
+to_tsquery when AND returns 0 rows).
 Semantic / hybrid (embedding) search is NOT implemented: the MCP server does not
 generate query embeddings and never reads the Qdrant vector collection. Results are
 lexical matches only - a query that uses different wording than the source text may

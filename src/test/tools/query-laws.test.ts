@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { executeQueryLaws, QueryLawsInputSchema } from '../../tools/query-laws.js';
+import { executeQueryLaws, QueryLawsInputSchema, queryLawsTool } from '../../tools/query-laws.js';
 
 // Mock dependencies
 vi.mock('../../db/postgres.js', () => ({
@@ -197,6 +197,15 @@ describe('query-laws tool', () => {
       await executeQueryLaws(input);
 
       expect(searchDocuments).toHaveBeenCalledWith('test', 10, undefined, 'US');
+    });
+  });
+
+  describe('Tool metadata', () => {
+    it('describes PostgreSQL Russian FTS and OR fallback without claiming trigrams', () => {
+      expect(queryLawsTool.description).toContain('to_tsvector');
+      expect(queryLawsTool.description).toContain('plainto_tsquery');
+      expect(queryLawsTool.description).toContain('to_tsquery');
+      expect(queryLawsTool.description?.toLowerCase()).not.toContain('trigram');
     });
   });
 
