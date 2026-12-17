@@ -1,20 +1,26 @@
 """Live checks of migration 013 (provenance schema, issue #103).
 
-Run against the database configured for the pipeline (``DB_HOST``, ``DB_PORT``, ``DB_NAME``,
-``DB_USER``, ``DB_PASSWORD``; see scripts/core/config.py) and skip cleanly when it is not
-reachable (CI without Docker), like scripts/test/db/test_consolidated_codes_seed.py.
+Opt-in: the tests run only when ``LAW7_TEST_SCRATCH_DB`` names a scratch database, for example
+one made with ``CREATE DATABASE law7_013_scratch TEMPLATE law7``. Without it every test in
+this file skips, so CI without Docker and a local run against the working database exercise
+nothing here. The variable may not name ``law7``: the tests refuse to run against the working
+database, even though everything they write is rolled back. Only the database name comes from
+the variable; host, port, user and password come from the pipeline settings (``DB_HOST``,
+``DB_PORT``, ``DB_USER``, ``DB_PASSWORD``; see scripts/core/config.py), and ``DB_NAME`` is never
+used, so a ``.env`` pointing at the working database is not followed.
 
 Every test runs inside one transaction that is rolled back, so nothing is left behind: the
 rows inserted to exercise constraints and the trigger, and the schema changes of the
 idempotency test, which runs the migration's statements twice inside that transaction. A
-database that is reachable but lacks the 013 schema fails test_migration_013_is_applied and
-skips the rest (the idempotency test still runs): apply
+scratch database that lacks the 013 schema fails test_migration_013_is_applied and skips the
+rest (the idempotency test still runs): apply
 docker/postgres/migrations/013_source_provenance.sql (docs/BACKUP_RESTORE.md).
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 import uuid
 from pathlib import Path
 
@@ -113,6 +119,7 @@ EXPECTED_CONSTRAINTS = {
     "document_content": {
         "document_content_input_artifact_id_fkey",
         "document_content_derived_sha256_check",
+        "document_content_derived_sha256_rule_check",
     },
 }
 
@@ -140,21 +147,65 @@ ORDER BY 1
 """
 
 
-@pytest.fixture
-def db():
-    """A connection inside a transaction that is always rolled back, or skip."""
-    try:
-        from sqlalchemy import text
+SCRATCH_DB_VARIABLE = "LAW7_TEST_SCRATCH_DB"
+WORKING_DB = "law7"
 
-        from scripts.core.db import engine
+pytestmark = pytest.mark.skipif(
+    not os.environ.get(SCRATCH_DB_VARIABLE, "").strip(),
+    reason=f"opt-in: set {SCRATCH_DB_VARIABLE} to the name of a scratch database",
+)
+
+
+def scratch_database_name() -> str:
+    """The scratch database named by the opt-in variable; refuses the working database."""
+    name = os.environ.get(SCRATCH_DB_VARIABLE, "").strip()
+    if name.lower() == WORKING_DB:
+        pytest.fail(
+            f"{SCRATCH_DB_VARIABLE}={name!r} names the working database; "
+            "use a scratch copy (CREATE DATABASE <name> TEMPLATE law7)",
+            pytrace=False,
+        )
+    return name
+
+
+@pytest.fixture(scope="module")
+def engine():
+    """An engine bound to the scratch database only, never to ``DB_NAME``."""
+    name = scratch_database_name()
+    try:
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import URL
+
+        from scripts.core import config
     except Exception as exc:  # pragma: no cover - import environment dependent
         pytest.skip(f"database client unavailable: {exc}")
+    url = URL.create(
+        "postgresql",
+        username=config.DB_USER,
+        password=config.DB_PASSWORD or None,
+        host=config.DB_HOST,
+        port=config.DB_PORT,
+        database=name,
+    )
+    scratch = create_engine(url)
+    yield scratch
+    scratch.dispose()
+
+
+@pytest.fixture
+def db(engine):
+    """A connection to the scratch database inside a transaction that is always rolled back."""
+    from sqlalchemy import text
+
     try:
         connection = engine.connect()
-        connection.execute(text("SELECT 1"))
+        current = connection.execute(text("SELECT current_database()")).scalar()
         connection.rollback()
     except Exception as exc:
-        pytest.skip(f"database not reachable: {exc}")
+        pytest.skip(f"scratch database not reachable: {exc}")
+    if current.lower() == WORKING_DB:  # belt and braces: never the working database
+        connection.close()
+        pytest.fail(f"connected to {current!r}, refusing", pytrace=False)
     transaction = connection.begin()
     try:
         yield connection
@@ -540,6 +591,24 @@ def test_derived_sha256_format_is_checked(conn):
         "INSERT INTO document_content (document_id, derived_sha256) VALUES (:d, :h)",
         d=document,
         h=SHA_A.upper(),
+    )
+
+
+def test_derived_sha256_requires_the_rule(conn):
+    document = _document(conn)
+    _expect_violation(
+        conn,
+        CHECK_VIOLATION,
+        "INSERT INTO document_content (document_id, derived_sha256) VALUES (:d, :h)",
+        d=document,
+        h=SHA_A,
+    )
+    document, _ = _content_with_provenance(conn)
+    _expect_violation(
+        conn,
+        CHECK_VIOLATION,
+        "UPDATE document_content SET canonical_bytes_rule = NULL WHERE document_id = :d",
+        d=document,
     )
 
 
