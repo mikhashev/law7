@@ -4,13 +4,34 @@
  * Builds the Express application behind the HTTP entry point
  * (`src/http-server.ts`) without listening, so tests can drive it on an
  * ephemeral port.
+ *
+ * Safe by default: it binds to 127.0.0.1, checks the Host header of every
+ * request (a DNS-rebinding page can otherwise reach a local server), and does
+ * not offer `fetch-and-ingest`. Any other address must be asked for with HOST
+ * and then needs ALLOWED_HOSTS and HTTP_AUTH_TOKEN too.
  */
 
-import type { Express, Request, Response } from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { createServer } from './server.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { config } from './config.js';
+
+/** Address the listener binds to when HOST is not set. */
+export const DEFAULT_HOST = '127.0.0.1';
+
+/** Port the listener uses when PORT is not set. */
+export const DEFAULT_PORT = 3000;
+
+/** HOST values that are reachable only from this machine. */
+const LOOPBACK_BIND_HOSTS = ['127.0.0.1', 'localhost', '::1'];
+
+/**
+ * Host header names accepted on a loopback bind when ALLOWED_HOSTS is not set:
+ * the same list as the SDK's `localhostHostValidation()`.
+ */
+const LOOPBACK_HOST_NAMES = ['localhost', '127.0.0.1', '[::1]'];
 
 /** Resolved settings of the HTTP transport. */
 export interface HttpConfig {
@@ -18,18 +39,140 @@ export interface HttpConfig {
   host: string;
   /** TCP port; 0 picks a free one. */
   port: number;
+  /**
+   * Host header names (without port, IPv6 in brackets) a request may carry;
+   * any other Host is answered 403.
+   */
+  allowedHosts: string[];
+  /** When set, every request except `GET /health` needs `Authorization: Bearer <token>`. */
+  authToken?: string;
   /** Register `fetch-and-ingest` on the HTTP transport. */
   includeIngest: boolean;
 }
 
+/** The environment asks for an HTTP transport the server refuses to start. */
+export class HttpConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HttpConfigError';
+  }
+}
+
+/** True when the bind address is reachable only from this machine. */
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_BIND_HOSTS.includes(host.toLowerCase());
+}
+
+/** A trimmed value, or undefined when the variable is unset or blank. */
+function nonBlank(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function parsePort(value: string | undefined): number {
+  const raw = nonBlank(value);
+  if (raw === undefined) {
+    return DEFAULT_PORT;
+  }
+  const port = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(port) || port > 65535) {
+    throw new HttpConfigError(`PORT must be a whole number from 0 to 65535, got "${raw}".`);
+  }
+  return port;
+}
+
+/**
+ * Parse ALLOWED_HOSTS: comma-separated Host header names. The SDK compares the
+ * Host header's hostname (port ignored, lower case, IPv6 in brackets), so an
+ * entry with a port or a path could never match and is refused here.
+ */
+function parseAllowedHosts(value: string | undefined): string[] | undefined {
+  const entries = (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+  if (entries.length === 0) {
+    return undefined;
+  }
+  for (const entry of entries) {
+    let hostname: string | undefined;
+    try {
+      hostname = new URL(`http://${entry}`).hostname;
+    } catch {
+      hostname = undefined;
+    }
+    if (hostname !== entry) {
+      throw new HttpConfigError(
+        `ALLOWED_HOSTS entry "${entry}" is not a bare host name. List host names ` +
+          'without a port or path, IPv6 addresses in brackets, for example "law7.example.org,[::1]".'
+      );
+    }
+  }
+  return entries;
+}
+
 /**
  * Read the HTTP transport settings from the environment.
+ *
+ * HOST defaults to 127.0.0.1. A HOST that is not loopback makes the server
+ * reachable from other machines, so it is accepted only together with
+ * ALLOWED_HOSTS and HTTP_AUTH_TOKEN; otherwise this throws HttpConfigError.
  */
 export function resolveHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig {
+  const host = nonBlank(env.HOST) ?? DEFAULT_HOST;
+  const port = parsePort(env.PORT);
+  const allowedHosts = parseAllowedHosts(env.ALLOWED_HOSTS);
+  const authToken = nonBlank(env.HTTP_AUTH_TOKEN);
+  const includeIngest = env.HTTP_ENABLE_INGEST === '1';
+
+  if (!isLoopbackHost(host)) {
+    const missing: string[] = [];
+    if (!allowedHosts) {
+      missing.push('ALLOWED_HOSTS');
+    }
+    if (!authToken) {
+      missing.push('HTTP_AUTH_TOKEN');
+    }
+    if (missing.length > 0) {
+      throw new HttpConfigError(
+        `HOST=${host} is not a loopback address, so the server would be reachable from other ` +
+          `machines. Set ${missing.join(' and ')} as well, or unset HOST to bind to ${DEFAULT_HOST}. ` +
+          'See docs/SETUP.md, "HTTP transport (optional)".'
+      );
+    }
+  }
+
   return {
-    host: '0.0.0.0',
-    port: parseInt(env.PORT || '3000', 10),
-    includeIngest: true,
+    host,
+    port,
+    allowedHosts: allowedHosts ?? [...LOOPBACK_HOST_NAMES],
+    authToken,
+    includeIngest,
+  };
+}
+
+/**
+ * Require `Authorization: Bearer <token>` on every request except `GET /health`.
+ *
+ * Both sides are hashed with SHA-256 before `timingSafeEqual`, so the buffers
+ * always have equal length and neither the content nor the length of the token
+ * leaks through timing. A failure is a bare 401 with no detail.
+ */
+export function bearerAuth(token: string): RequestHandler {
+  const expected = createHash('sha256').update(token, 'utf8').digest();
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' && req.path === '/health') {
+      next();
+      return;
+    }
+    const header = req.headers.authorization;
+    const match = typeof header === 'string' ? /^Bearer +(\S+) *$/i.exec(header) : null;
+    const given = createHash('sha256').update(match ? match[1] : '', 'utf8').digest();
+    if (match && timingSafeEqual(given, expected)) {
+      next();
+      return;
+    }
+    res.status(401).set('WWW-Authenticate', 'Bearer').end();
   };
 }
 
@@ -46,20 +189,39 @@ export interface HttpApp {
  * Build the Express app for the MCP HTTP/SSE transport. It does not listen.
  */
 export function createHttpApp(httpConfig: HttpConfig): HttpApp {
+  // An explicit allowedHosts list makes the SDK check the Host header of every
+  // request, whatever the bind address (without it, host '0.0.0.0' only warns).
   const app = createMcpExpressApp({
     host: httpConfig.host,
+    allowedHosts: httpConfig.allowedHosts,
   });
+
+  if (httpConfig.authToken) {
+    app.use(bearerAuth(httpConfig.authToken));
+  }
 
   // Store active transports by session ID
   const transports = new Map<string, SSEServerTransport>();
 
   // MCP SSE endpoint - GET for establishing SSE stream
-  app.get('/sse', async (_req: Request, res: Response) => {
+  app.get('/sse', async (req: Request, res: Response) => {
     console.error('[HTTP] Received SSE connection request');
 
+    const streamHost = req.headers.host;
+    if (!streamHost) {
+      // Unreachable: the Host validation above already refused it.
+      res.status(403).end();
+      return;
+    }
+
     try {
-      // Create SSE transport with POST endpoint
-      const transport = new SSEServerTransport('/messages', res);
+      // Create SSE transport with POST endpoint. Its own DNS-rebinding check
+      // pins the session to the exact Host the stream was opened with, so a
+      // POST to this session under any other Host is refused with 403.
+      const transport = new SSEServerTransport('/messages', res, {
+        enableDnsRebindingProtection: true,
+        allowedHosts: [streamHost],
+      });
       const sessionId = transport.sessionId;
 
       // Store transport for later message handling
@@ -72,7 +234,7 @@ export function createHttpApp(httpConfig: HttpConfig): HttpApp {
       };
 
       // Create and connect MCP server to this transport
-      const server = createServer();
+      const server = createServer({ includeIngest: httpConfig.includeIngest });
       await server.connect(transport);
 
       console.error(`[HTTP] SSE stream established for session ${sessionId}`);
