@@ -97,7 +97,7 @@ Any node can independently download the original from the specified URL and veri
 
 ## Country Adapter Pattern
 
-> **Design sketch (`Phase 2`):** The snippet below illustrates the target conceptual interface. The current `Phase 1` Python base abstractions (`BaseScraper`, `BaseParser`, `DocumentSync`) live in `scripts/country_modules/base/` — see [CLAUDE.md](../CLAUDE.md).
+> **Design sketch (`Phase 2`):** The snippet below illustrates the target conceptual interface. The current `Phase 1` Python base abstractions (`BaseScraper`, `BaseParser`, `DocumentSync`) live in [`scripts/country_modules/base/`](../scripts/country_modules/base/), and the Russian scrapers subclass them (see [DATA_PIPELINE.md](DATA_PIPELINE.md)).
 
 To add a new country, implement the following interface:
 

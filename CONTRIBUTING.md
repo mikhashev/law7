@@ -152,7 +152,7 @@ python scripts/tools/git-hooks/checks.py log origin/main..HEAD      # its commit
 
 ## AI-Assisted Development
 
-If you use AI coding assistants, see [docs/AI_WORKFLOW.md](docs/AI_WORKFLOW.md). Every claim in a PR description (test counts, official legal citations, database row checks) must be verified directly rather than inferred.
+If you use AI coding assistants, point them at [AGENTS.md](AGENTS.md), the only instruction file for agents in this repository. Every claim in a PR description (test counts, official legal citations, database row checks) must be verified directly rather than inferred.
 
 ## Questions?
 

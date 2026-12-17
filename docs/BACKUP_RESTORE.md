@@ -539,7 +539,8 @@ docker exec -i law7-postgres psql -U law7 -d law7 < law7.sql
 
 - [SCOPE.md](SCOPE.md) - Measured current state and baseline vs. migrated rules
 - [ROADMAP.md](ROADMAP.md) - Planned stages and out-of-scope list
-- [CLAUDE.md](../CLAUDE.md) - Project overview and setup
+- [README.md](../README.md) - Project overview
+- [SETUP.md](SETUP.md) - Installation and setup
 - [DATA_PIPELINE.md](DATA_PIPELINE.md) - Data pipeline documentation
 - [article-audit.md](../scripts/tools/article-audit.md) - Replaying the article audit on a migrated backup
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/current/backup.html)

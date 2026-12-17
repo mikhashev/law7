@@ -574,6 +574,35 @@ uv run python scripts/scrapers_manual/test_sudrf_scraper.py
 
 ---
 
+## Batch Writes to PostgreSQL
+
+Scripts that write many rows (`scripts/sync/court_sync.py`, `scripts/country_modules/russia/import/import_ministry_letters.py`) write them in batches, not one statement and one commit per row:
+
+- **500 rows per batch, one commit per batch.** A failure then costs at most one batch; `import_ministry_letters.py` logs a failed batch and goes on with the next one.
+- **Upsert instead of checking first.** Handle duplicates with `INSERT ... ON CONFLICT` on the table's unique constraint (look it up with `\d table_name` first), not with a `SELECT` per row.
+- **Rate limiting is separate.** Pauses between requests to an official source protect the source (`court_sync.py` waits 2 s after each Selenium fetch and 10 s per 100 documents between batches); batching the database writes does not replace them.
+
+```python
+from sqlalchemy import text
+from scripts.core.db import get_db_connection
+
+BATCH_SIZE = 500
+with get_db_connection() as conn:
+    for start in range(0, len(rows), BATCH_SIZE):
+        batch = rows[start:start + BATCH_SIZE]  # a list of dicts, one per row
+        conn.execute(
+            text("""
+                INSERT INTO table_name (col1, col2)
+                VALUES (:col1, :col2)
+                ON CONFLICT (col1) DO UPDATE SET col2 = EXCLUDED.col2
+            """),
+            batch,
+        )
+        conn.commit()
+```
+
+Passing a list of parameter dicts to `conn.execute(text(...), batch)` runs the driver's `executemany`. With `psycopg2`, the driver this project uses, that still sends one `INSERT` per row of the batch: SQLAlchemy 2.0 rewrites a batch into one multi-row `VALUES` statement only for Core `insert()` constructs, not for textual SQL. The gain of this pattern is one transaction per batch instead of one per row. If a batch is still too slow, measure before changing it, and record the measurement with its frame of reference ([SCOPE.md](SCOPE.md#21-one-rule-every-record-obeys)).
+
 ## Performance Tips
 
 1. **Use GPU for embeddings** - 10x faster than CPU

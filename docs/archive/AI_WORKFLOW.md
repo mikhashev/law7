@@ -1,3 +1,5 @@
+> **Historical / archived document.** Superseded by [AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) on 2026-12-17; the project board, issue workflow, counts and commit examples below no longer apply. Kept for history only.
+
 # AI-Assisted Development Guidelines
 
 This document provides guidelines for using AI assistants (Claude Code, Cursor, etc.) when working on the Law7 project.
@@ -312,77 +314,7 @@ docker exec law7-postgres psql -U law7 -d law7 -c "
 
 ## Batch Operations for Database Performance
 
-**CRITICAL**: When performing bulk INSERT/UPDATE operations (100+ rows), use batch operations instead of individual row operations.
-
-**Why?** Individual INSERT/UPDATE operations have significant overhead:
-- **Network round-trips**: Each operation requires a separate database request
-- **Transaction overhead**: Each operation commits separately
-- **Index updates**: Indexes are rebuilt for each individual row
-- **Performance impact**: 30,000 individual inserts = hours; 60 batch inserts = seconds
-
-**Batch INSERT with SQLAlchemy**:
-```python
-from sqlalchemy import text
-
-# Prepare batch data (list of dictionaries)
-insert_data = [
-    {"col1": "value1", "col2": "value2", ...},
-    {"col1": "value3", "col2": "value4", ...},
-    # ... up to 500-1000 rows per batch
-]
-
-# Use executemany for batch insert
-with get_db_connection() as conn:
-    conn.execute(
-        text("""
-        INSERT INTO table_name
-        (col1, col2, col3)
-        VALUES
-        (:col1, :col2, :col3)
-        ON CONFLICT (unique_constraint_columns)
-        DO UPDATE SET
-            col1 = EXCLUDED.col1,
-            col2 = EXCLUDED.col2,
-            updated_at = NOW()
-        """),
-        insert_data  # Pass list of dicts to executemany
-    )
-    conn.commit()
-```
-
-**Best practices for batch operations**:
-1. **Batch size**: Use 500-1000 rows per batch (optimal for PostgreSQL)
-2. **Use ON CONFLICT**: Handle duplicates with upsert instead of separate queries
-3. **Single commit per batch**: Commit once after the batch, not per row
-4. **Rate limiting**: For scraping, add sleep between batches (e.g., 10s per 100 docs)
-5. **Error handling**: Log batch failures without losing progress
-
-**When to use batch operations**:
-| Scenario | Individual | Batch |
-|----------|------------|-------|
-| < 10 rows | ✅ Acceptable | Not worth overhead |
-| 10-100 rows | ⚠️ Consider | ✅ Recommended |
-| 100-1000 rows | ❌ Too slow | ✅ Use batch (500 per batch) |
-| 1000+ rows | ❌ Unacceptable | ✅ Critical (500-1000 per batch) |
-
-**Example: Performance comparison**
-- Individual: 30,000 documents × 50ms = 25 minutes
-- Batch (500): 60 batches × 100ms = 6 seconds (~250x faster)
-
-**Anti-patterns to avoid**:
-```python
-# ❌ WRONG - Individual operations in loop
-for item in items:
-    conn.execute(text("INSERT INTO ... VALUES (...)"), {"col": item})
-    conn.commit()  # Separate commit for each row!
-
-# ✅ CORRECT - Batch operation
-batch_size = 500
-for batch_start in range(0, len(items), batch_size):
-    batch = items[batch_start:batch_start + batch_size]
-    conn.execute(text("INSERT ..."), batch)
-    conn.commit()  # Single commit per batch
-```
+Moved on 2026-12-17 to [DATA_PIPELINE.md](../DATA_PIPELINE.md#batch-writes-to-postgresql).
 
 ## API Research with AI
 
@@ -390,7 +322,7 @@ When exploring new APIs or data sources:
 
 1. **Use AI to analyze API endpoints**:
    - "Analyze the pravo.gov.ru API endpoints"
-   - Reference: [scripts/docs/pravo_api_analysis.md](../scripts/docs/pravo_api_analysis.md)
+   - Reference: [scripts/docs/pravo_api_analysis.md](../../scripts/docs/pravo_api_analysis.md)
 
 2. **Document findings in analysis docs**:
    - Endpoint URLs and parameters
@@ -404,8 +336,8 @@ When exploring new APIs or data sources:
    - Add error handling for edge cases
 
 **Key References**:
-- [docs/ROADMAP.md](ROADMAP.md) - Project priorities and implementation status
-- [scripts/docs/pravo_api_analysis.md](../scripts/docs/pravo_api_analysis.md) - pravo.gov.ru API documentation
+- [docs/ROADMAP.md](../ROADMAP.md) - Project priorities and implementation status
+- [scripts/docs/pravo_api_analysis.md](../../scripts/docs/pravo_api_analysis.md) - pravo.gov.ru API documentation
 
 ## Creating GitHub Issues
 
@@ -876,22 +808,22 @@ When working with this codebase via AI assistants:
 - The amendment_applications table provides an audit trail
 
 ### MCP Tool Development
-- Keep `query-laws` keyword-only in Phase 1 (see [SCOPE.md](SCOPE.md) and [ROADMAP.md](ROADMAP.md))
+- Keep `query-laws` keyword-only in Phase 1 (see [SCOPE.md](../SCOPE.md) and [ROADMAP.md](../ROADMAP.md))
 - All tools should validate input parameters with Zod
 - Error messages and refusals must be explicit and honest when data or history is absent
 - Tools should return structured, parseable output
 
 ## Getting Started with AI Development
 
-1. **Read the project documentation**: Start with [README.md](../README.md), [docs/SCOPE.md](SCOPE.md), [docs/ROADMAP.md](ROADMAP.md), and [docs/DATA_PIPELINE.md](DATA_PIPELINE.md)
+1. **Read the project documentation**: Start with [README.md](../../README.md), [docs/SCOPE.md](../SCOPE.md), [docs/ROADMAP.md](../ROADMAP.md), and [docs/DATA_PIPELINE.md](../DATA_PIPELINE.md)
 2. **Set up your environment**: Follow the installation instructions
 3. **Explore the codebase**: Use glob patterns to find relevant files
 4. **Understand the data model**: Check `docker/postgres/init.sql` for schema
-5. **Test your changes**: Always run the CI gate scripts before committing (see [CONTRIBUTING.md](../CONTRIBUTING.md))
+5. **Test your changes**: Always run the CI gate scripts before committing (see [CONTRIBUTING.md](../../CONTRIBUTING.md))
 
 ## Need Help?
 
 - Open an issue for questions
 - Check existing issues for similar discussions
-- Review [docs/SCOPE.md](SCOPE.md) and [docs/ROADMAP.md](ROADMAP.md) for current scope and plans
-- Reference [CONTRIBUTING.md](../CONTRIBUTING.md) for general contribution guidelines
+- Review [docs/SCOPE.md](../SCOPE.md) and [docs/ROADMAP.md](../ROADMAP.md) for current scope and plans
+- Reference [CONTRIBUTING.md](../../CONTRIBUTING.md) for general contribution guidelines
