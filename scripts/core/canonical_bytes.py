@@ -9,7 +9,7 @@ import hashlib
 
 CANONICAL_BYTES_RULE = "lf-utf8-nobom-v1"
 
-_BOM = "﻿"
+_BOM = "\ufeff"
 
 
 def canonical_bytes(text: str | bytes) -> bytes:

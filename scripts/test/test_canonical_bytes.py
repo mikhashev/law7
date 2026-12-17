@@ -33,7 +33,10 @@ def test_rule_identifier_is_pinned():
 
 
 def test_fixture_checks_out_byte_for_byte():
-    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == FIXTURE_SHA256
+    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == FIXTURE_SHA256, (
+        "fixture bytes differ from the committed LF bytes; a clone made before .gitattributes "
+        "keeps CRLF working copies: re-checkout it (git rm -rq --cached . && git reset -q --hard)"
+    )
 
 
 def test_extractor_runs_twice_to_identical_bytes():
@@ -57,13 +60,14 @@ def test_neighbouring_inputs_canonicalise_to_the_same_bytes(variant):
     assert changed != raw
     assert canonical_bytes(changed) == canonical_bytes(raw)
     assert canonical_sha256(changed) == canonical_sha256(raw)
-    assert extract(canonical_bytes(changed).decode("utf-8")) == extract(raw.decode("utf-8"))
+    # The extractor itself must not depend on line endings or a BOM in its input.
+    assert extract(changed.decode("utf-8")) == extract(raw.decode("utf-8"))
 
 
 def test_rule_edges():
     assert canonical_bytes("a\rb\r\nc\n") == b"a\nb\nc\n"
     # Only a leading BOM is an encoding mark; U+FEFF inside the text is content.
-    assert canonical_bytes("﻿a﻿b") == "a﻿b".encode("utf-8")
+    assert canonical_bytes("\ufeffa\ufeffb") == "a\ufeffb".encode("utf-8")
     assert canonical_bytes("без перевода строки") == "без перевода строки".encode("utf-8")
     with pytest.raises(UnicodeDecodeError):
         canonical_bytes("Статья".encode("cp1251"))
