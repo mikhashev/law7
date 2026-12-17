@@ -73,14 +73,15 @@ npm start
 uv run python scripts/sync/initial_sync.py --daily
 
 # Step 5: Populate document_content.full_text (required for query-laws; --skip-embeddings skips Qdrant)
-# Note: query-laws runs PostgreSQL Russian full-text search (to_tsvector / plainto_tsquery)
-# over document_content.full_text and does not query Qdrant in Phase 1.
+# Note: query-laws runs Russian full-text search over document_content.full_text
+# with plainto_tsquery (all words), falling back to an OR of the words through
+# to_tsquery when that returns no rows, and does not query Qdrant in Phase 1.
 # Full corpus run with embeddings takes ~16–26 hours (see Step 3 below).
 uv run python scripts/sync/content_sync.py --skip-embeddings
 ```
 
 After Steps 4–5 (`--skip-embeddings` is sufficient), you also get:
-- ✅ `query-laws` - Keyword search over synced `document_content.full_text` (PostgreSQL Russian full-text search: `to_tsvector` / `plainto_tsquery`)
+- ✅ `query-laws` - Keyword search over synced `document_content.full_text` (Russian full-text search with `plainto_tsquery`, all words, falling back to an OR of the words through `to_tsquery` when that returns no rows)
 
 ---
 
@@ -185,7 +186,7 @@ Imports the foundational Russian legal codes from official sources.
 
 Fetches document metadata from `publication.pravo.gov.ru` and stores it in PostgreSQL.
 
-> **Known limitation (`--start-date`):** Date-range pagination in `initial_sync.py` currently has an open bug tracked in [ROADMAP.md](ROADMAP.md) (Stage 5 — Freshness & Sync). Prefer `--daily` for incremental runs or verify page bounds before running historical date-range backfills.
+> **Known limitation (`--start-date`):** Date-range pagination in `initial_sync.py` currently has an open bug tracked in [ROADMAP.md](ROADMAP.md) (Stage 5 — Freshness as a Contract). Prefer `--daily` for incremental runs or verify page bounds before running historical date-range backfills.
 
 ```bash
 uv run python scripts/sync/initial_sync.py --start-date YYYY-MM-DD --end-date YYYY-MM-DD
@@ -218,7 +219,7 @@ uv run python scripts/sync/initial_sync.py --start-date 2022-01-01
 
 Extracts API metadata/annotations (`title`, `name`, `complexName`) into `document_content` and optionally generates Qdrant embeddings.
 
-> **Scope note:** `document_content` stores the API annotation/heading layer, **not** full PDF bodies (official `pravo.gov.ru` PDFs are mostly raster scans without an embedded text layer; see [SCOPE.md](SCOPE.md)). Populating `document_content.full_text` (via `--skip-embeddings`) is required for `query-laws`, which runs PostgreSQL Russian full-text search (`to_tsvector` / `plainto_tsquery`) over `document_content.full_text`; Qdrant vectors remain optional and unused in Phase 1.
+> **Scope note:** `document_content` stores the API annotation/heading layer, **not** full PDF bodies (official `pravo.gov.ru` PDFs are mostly raster scans without an embedded text layer; see [SCOPE.md](SCOPE.md)). Populating `document_content.full_text` (via `--skip-embeddings`) is required for `query-laws`, which runs Russian full-text search over `document_content.full_text` with `plainto_tsquery` (all words), falling back to an OR of the words through `to_tsquery` when that returns no rows; Qdrant vectors remain optional and unused in Phase 1.
 
 ### Quick Start
 
@@ -573,35 +574,6 @@ uv run python scripts/scrapers_manual/test_sudrf_scraper.py
 **Database Table:** `court_decisions`
 
 ---
-
-## Batch Writes to PostgreSQL
-
-Scripts that write many rows (`scripts/sync/court_sync.py`, `scripts/country_modules/russia/import/import_ministry_letters.py`) write them in batches, not one statement and one commit per row:
-
-- **500 rows per batch, one commit per batch.** A failure then costs at most one batch; `import_ministry_letters.py` logs a failed batch and goes on with the next one.
-- **Upsert instead of checking first.** Handle duplicates with `INSERT ... ON CONFLICT` on the table's unique constraint (look it up with `\d table_name` first), not with a `SELECT` per row.
-- **Rate limiting is separate.** Pauses between requests to an official source protect the source (`court_sync.py` waits 2 s after each Selenium fetch and 10 s per 100 documents between batches); batching the database writes does not replace them.
-
-```python
-from sqlalchemy import text
-from scripts.core.db import get_db_connection
-
-BATCH_SIZE = 500
-with get_db_connection() as conn:
-    for start in range(0, len(rows), BATCH_SIZE):
-        batch = rows[start:start + BATCH_SIZE]  # a list of dicts, one per row
-        conn.execute(
-            text("""
-                INSERT INTO table_name (col1, col2)
-                VALUES (:col1, :col2)
-                ON CONFLICT (col1) DO UPDATE SET col2 = EXCLUDED.col2
-            """),
-            batch,
-        )
-        conn.commit()
-```
-
-Passing a list of parameter dicts to `conn.execute(text(...), batch)` runs the driver's `executemany`. With `psycopg2`, the driver this project uses, that still sends one `INSERT` per row of the batch: SQLAlchemy 2.0 rewrites a batch into one multi-row `VALUES` statement only for Core `insert()` constructs, not for textual SQL. The gain of this pattern is one transaction per batch instead of one per row. If a batch is still too slow, measure before changing it, and record the measurement with its frame of reference ([SCOPE.md](SCOPE.md#21-one-rule-every-record-obeys)).
 
 ## Performance Tips
 
