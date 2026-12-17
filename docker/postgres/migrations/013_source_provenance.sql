@@ -99,7 +99,7 @@ COMMENT ON COLUMN source_artifacts.source_sha256 IS
 COMMENT ON COLUMN source_artifacts.source_bytes_len IS
   'Length in bytes of the bytes as received, measured on the bytes hashed into source_sha256.';
 COMMENT ON COLUMN source_artifacts.raw_bytes IS
-  'The bytes as received, kept in the database. NULL means not kept here (see bytes_uri), never "unsigned" or "empty". When present its length equals source_bytes_len. Never used for detached signatures, whose certificates carry personal data (docs/SCOPE.md section 1.4): they are kept, if at all, outside the database and the repository (bytes_uri).';
+  'The bytes as received, kept in the database; intended for detached signatures. NULL means not kept here (see bytes_uri), never "unsigned" or "empty". When present its length equals source_bytes_len.';
 COMMENT ON COLUMN source_artifacts.bytes_uri IS
   'Where the bytes as received are kept outside the database. NULL means only the hash is kept (unless raw_bytes holds them): the artifact can be re-verified only by fetching it from the source again.';
 COMMENT ON COLUMN source_artifacts.superseded_by IS
@@ -213,13 +213,13 @@ COMMENT ON COLUMN signature_checks.signature_artifact_id IS
 COMMENT ON COLUMN signature_checks.signature_served IS
   'Whether the source served a signature for the content artifact, recorded per document and never inferred from the eo_number prefix. FALSE is recorded only when the source answered 404 (not found); a 5xx answer or a timeout is not a measurement and produces no signature check, only a source_retrievals row.';
 COMMENT ON COLUMN signature_checks.content_bound IS
-  'Whether the content bytes are the bytes that were signed: content_bound (the messageDigest signed attribute equals the digest of the content bytes AND the signature over the signed attributes verifies), not_bound (the verifier computed these checks and one failed), not_measured (not checked, for example an unsupported digest algorithm, an unparseable signature or no signature served; not a failure). Defined in docs/SCOPE.md section 1.4.';
+  'Whether the digest inside the signature matches the content bytes: content_bound (they match), not_bound (they do not), not_measured (not checked, for example an unsupported digest algorithm or no signature served; not a failure).';
 COMMENT ON COLUMN signature_checks.chain_validation IS
   'Certificate chain and revocation validation: not_performed. Widened by a later migration when a chain validator exists.';
 COMMENT ON COLUMN signature_checks.signer_authority IS
-  'observed: the signer''s certificate was read and only the allowlisted fields of docs/SCOPE.md section 1.4 copied into signer_observed, each value unchanged and never judged entitled to publish; not_measured: not read. signer_observed is present exactly when this is observed.';
+  'observed: the signer''s certificate fields were read and stored in signer_observed as they are, never judged entitled to publish; not_measured: not read. signer_observed is present exactly when this is observed.';
 COMMENT ON COLUMN signature_checks.signer_observed IS
-  'The signer certificate fields of the allowlist in docs/SCOPE.md section 1.4, as observed and never judged: organisation, unit, OGRN, a 10-digit legal-entity INN, region, locality, country, the issuer, serial number, validity, algorithm identifiers and the certificate sha256. Names, SNILS, a personal INN, e-mail and every other attribute are never stored. NULL means not observed; present exactly when signer_authority is observed.';
+  'The signer certificate fields as observed (subject, issuer, serial number, validity, ...), never judged. NULL means not observed; present exactly when signer_authority is observed.';
 COMMENT ON COLUMN signature_checks.verifier_id IS
   'Identifier of the verifier program that made this check (the verifier_id of verifier_id@verifier_version).';
 COMMENT ON COLUMN signature_checks.verifier_version IS

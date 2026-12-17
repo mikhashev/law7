@@ -85,6 +85,34 @@ def test_column_and_constraint_are_commented(body: str):
     assert "COMMENT ON CONSTRAINT signature_checks_reason_check ON signature_checks IS" in body
 
 
+REPLACED_COMMENTS = (
+    "source_artifacts.raw_bytes",
+    "signature_checks.content_bound",
+    "signature_checks.signer_authority",
+    "signature_checks.signer_observed",
+)
+
+
+def _column_comment(sql: str, column: str) -> str | None:
+    match = re.search(
+        rf"^COMMENT ON COLUMN {re.escape(column)} IS\n  ('(?:[^']|'')*');$", sql, re.M
+    )
+    return match.group(1) if match else None
+
+
+@pytest.mark.parametrize("column", REPLACED_COMMENTS)
+def test_014_replaces_the_013_comment_instead_of_editing_013(body: str, column: str):
+    """013 is merged and stays as it was: the new wording of these comments lives in 014,
+    which runs after it (and after it in init.sql), so the 014 comment is the one kept."""
+    body_013 = helpers.migration_body(
+        (MIGRATIONS / "013_source_provenance.sql").read_bytes().decode("utf-8")
+    )
+    old, new = _column_comment(body_013, column), _column_comment(body, column)
+    assert old is not None and new is not None
+    assert old != new
+    assert "docs/SCOPE.md section 1.4" in new and "SCOPE.md" not in old
+
+
 @pytest.mark.parametrize(
     "document",
     [
@@ -96,3 +124,4 @@ def test_column_and_constraint_are_commented(body: str):
 )
 def test_the_restore_documents_name_014(document: str):
     assert "014_signature_check_reason.sql" in (ROOT / document).read_text(encoding="utf-8")
+
