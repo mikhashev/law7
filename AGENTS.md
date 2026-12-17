@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. Human contributors
 
 ## Read the chain first
 
-Before changing behaviour, follow the project's reasoning chain in [CONTRIBUTING.md](CONTRIBUTING.md#how-the-project-thinks): VISION -> SCOPE -> ROADMAP -> Issue -> options and decision -> GLOSSARY -> ADR -> code and tests -> PR -> merge -> SCOPE again, with [docs/GLOSSARY.md](docs/GLOSSARY.md) as the vocabulary for every link. Coverage counts come only from [docs/SCOPE.md](docs/SCOPE.md).
+Before changing behaviour, follow the project's reasoning chain in [CONTRIBUTING.md](CONTRIBUTING.md#how-the-project-thinks): VISION -> SCOPE -> ROADMAP -> Issue -> options and decision -> GLOSSARY -> ADR -> code and tests -> PR -> CI and review -> merge -> SCOPE again, with [docs/GLOSSARY.md](docs/GLOSSARY.md) as the vocabulary for every link. Coverage counts come only from [docs/SCOPE.md](docs/SCOPE.md).
 
 ## CI gates
 

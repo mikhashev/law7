@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-An architecture decision record (ADR) states how one design question was settled: the problem, the options considered, the choice, and how we would notice that the choice was wrong. ADRs are the step between [docs/ROADMAP.md](../ROADMAP.md) and the issues that implement a stage (see [How the Project Thinks](../../CONTRIBUTING.md#how-the-project-thinks)).
+An architecture decision record (ADR) states how one design question was settled: the problem, the options considered, the choice, and how we would notice that the choice was wrong. An ADR comes after an issue has stated the question and the maintainer has chosen among its options, and before the code that implements the choice (see [How the Project Thinks](../../CONTRIBUTING.md#how-the-project-thinks)).
 
 ## Index
 
