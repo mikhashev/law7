@@ -258,7 +258,7 @@ HOME_PATH = re.compile(
     r"(?:\b[A-Za-z]:(?:\\\\|[\\/])[Uu]sers(?:\\\\|[\\/])"  # C:\Users\, C:/Users/
     r"|(?<![\w.~])(?:/(?:mnt|media|cygdrive))?/[A-Za-z]/[Uu][Ss][Ee][Rr][Ss]/"  # /c/, /mnt/c/
     r"|(?<![\w.~])/home/|(?<![\w.~])/Users/)"
-    r"([A-Za-z0-9._-]+)"
+    r"([\w.-]+)"  # any letters: a user name may be Cyrillic (C:\Users\<name>)
 )
 
 KEYS = (

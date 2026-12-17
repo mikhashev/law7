@@ -77,6 +77,8 @@ REFUSED = [
     ("private key", "-----BEGIN " + "OPENSSH PRIVATE KEY-----"),
     ("home path with a user name", "C:" + BS + "Users" + BS + "janeroe" + BS + "law7"),
     ("home path with a user name", "C:/Users/" + "janeroe/Documents"),
+    ("home path with a user name", "C:" + BS + "Users" + BS + "Иван" + BS + "Documents"),
+    ("home path with a user name", "cd /home/" + "иван/src"),
     ("home path with a user name", '"C:' + BS * 2 + "Users" + BS * 2 + 'janeroe"'),
     ("home path with a user name", "cd /home/" + "janeroe/src"),
     ("home path with a user name", "open /Users/" + "janeroe/Desktop"),

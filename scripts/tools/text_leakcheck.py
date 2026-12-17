@@ -178,7 +178,11 @@ def ignored_ancestor(path: str, rules: Sequence[IgnoreRule]) -> str | None:
         prefix = "/".join(parts[:k])
         rule = _last_rule(prefix, True, rules)
         if rule is not None and not rule.negated:
-            return prefix
+            # `dir/*` matches what is inside dir: the ignored directory is dir itself
+            # (logo/dist/x under /logo/* is in logo, not in a public "dist"), whatever
+            # other rule matches the same prefix.
+            inside = any(r.contents and not r.negated and r.regex.match(prefix) for r in rules)
+            return "/".join(parts[: k - 1]) or prefix if inside else prefix
     rule = _last_rule("/".join(parts), path.endswith("/"), rules)
     if rule is not None and not rule.negated and rule.contents and len(parts) > 1:
         return "/".join(parts[:-1])
@@ -191,7 +195,7 @@ GITIGNORED = "path under a gitignored directory"
 ABSOLUTE = "absolute path"
 
 # A URL's path is a path on its host, not in this repository.
-URL = re.compile(r"\b[A-Za-z][\w+.-]*://\S*")
+URL = re.compile(r"\b[A-Za-z][\w+.-]*://[^\s)\]>]*")
 # A relative path with at least one separator, starting where a word starts: not in
 # the middle of another path (lib/x in /var/lib/x), a URL or an `image:tag`.
 REL_PATH = re.compile(r"(?<![\w.~:/\\@-])((?:\.\.?[/\\])*[\w.@+-]+(?:[/\\][\w.@+*-]+)+[/\\]?)")
@@ -222,7 +226,7 @@ def gitignored_detector(rules: Sequence[IgnoreRule], settings: TextSettings) -> 
             if not folder or path in settings.public_ignored_files:
                 continue
             name = folder.rsplit("/", 1)[-1]
-            if not any(fnmatch.fnmatch(name, d) for d in settings.public_ignored_dirs):
+            if not any(fnmatch.fnmatchcase(name, d) for d in settings.public_ignored_dirs):
                 yield GITIGNORED, path
 
     return find_gitignored
@@ -240,6 +244,23 @@ PLACEHOLDER = re.compile(r"^(?:<[^<>/]+>|\.\.\.|…)(?:/|$)")
 HOME_DIR = re.compile(r"(?i)users(?:/|$)")
 
 
+def _starts_with_segment(tail: str, prefix: str) -> bool:
+    """True when `tail` (the rest of a line, after a drive) starts with the whole path
+    segments of `prefix`: C:/Windows/x and "C:/Windows here" do, C:/WindowsBackup,
+    C:/Windows-VM/x and "C:/Program Files private/x" do not."""
+    if not tail.startswith(prefix):
+        return False
+    after = tail[len(prefix) :]
+    if not after or after[0] == "/" or after[0] in "`'\"|)],;":
+        return True
+    if after[0] == ".":
+        return len(after) == 1 or after[1].isspace()
+    if after[0].isspace():
+        word = after.split(None, 1)[0] if after.strip() else ""
+        return "/" not in word  # a space inside a path continues it
+    return False
+
+
 def absolute_detector(settings: TextSettings) -> checks.Detector:
     """A detector for drive-letter paths, except system locations and placeholders."""
 
@@ -250,7 +271,7 @@ def absolute_detector(settings: TextSettings) -> checks.Detector:
             if not rest.strip("/") or PLACEHOLDER.match(rest) or HOME_DIR.match(rest):
                 continue
             tail = _slashes(line[m.start(group) :]).lower()  # C:\Program Files: a space
-            if any(tail.startswith(p) for p in settings.public_absolute_prefixes):
+            if any(_starts_with_segment(tail, p) for p in settings.public_absolute_prefixes):
                 continue
             yield ABSOLUTE, m.group(0)
 
@@ -259,11 +280,11 @@ def absolute_detector(settings: TextSettings) -> checks.Detector:
 
 # --------------------------------------------------------------------------- --cite
 
-# path:N or path:N-M, where the path has a separator or a file extension (so that
+# path:N or path:N-M (also with an en or em dash), where the path has a separator or a file extension (so that
 # localhost:5433 or postgres:16 is not one), and N is not a version (x.py:3.11).
 CITATION = re.compile(
     r"(?<![\w.~:/\\@-])(?P<path>[\w.@+/\\-]*[\w@+-])"
-    r":(?P<first>\d+)(?:-(?P<last>\d+))?(?![\w]|\.\d|-\d)"
+    r":(?P<first>\d+)(?:[-\u2013\u2014](?P<last>\d+))?(?![\w]|\.\d|[-\u2013\u2014]\d)"
 )
 EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]*$")
 

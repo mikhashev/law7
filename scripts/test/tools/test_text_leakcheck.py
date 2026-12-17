@@ -67,10 +67,23 @@ FINDINGS = [
     (tl.ABSOLUTE, "see e:/projects/notes.md"),
     (tl.ABSOLUTE, "open file:///C:/work/notes.html"),
     (tl.ABSOLUTE, "cd /mnt/d/work/law7"),
+    # A public prefix covers whole segments only.
+    (tl.ABSOLUTE, "C:" + BS + "WindowsBackup" + BS + "secret.sql"),
+    (tl.ABSOLUTE, "D:" + BS + "Windows-VM" + BS + "keys.txt"),
+    (tl.ABSOLUTE, "C:" + BS + "Program Files_private" + BS + "secret.txt"),
+    (tl.ABSOLUTE, "C:" + BS + "Program Files private" + BS + "secret.txt"),
+    (tl.ABSOLUTE, "C:/Windows.old/secret.txt"),
     (tl.GITIGNORED, "copied from docker/backups/law7_backup_20261201.tar.gz"),
     (tl.GITIGNORED, "as planned in `.claude/plans/stage-3.md`"),
     (tl.GITIGNORED, "see [the plan](audit/PLAN.md)."),
     (tl.GITIGNORED, "logs in " + "docker" + BS + "backups" + BS + "run.log"),
+    # Inside /logo/*: the ignored directory is logo, not a public-looking "dist".
+    (tl.GITIGNORED, "see logo/dist/secret.png"),
+    # A URL ends at the bracket or parenthesis that closes it.
+    (tl.GITIGNORED, "[ok](https://example.com),audit/PLAN.md"),
+    (tl.GITIGNORED, "<https://example.com>audit/PLAN.md"),
+    # A user name in any alphabet (the engine's home-path check).
+    ("home path with a user name", "C:" + BS + "Users" + BS + "Иван" + BS + "Documents"),
 ]
 
 
@@ -146,6 +159,7 @@ generated/
         ("rooted/a.md", "rooted"),
         ("nested/deep/a/b.md", "nested/deep"),
         ("logo/draft.png", "logo"),  # dir/*: what is inside is ignored
+        ("logo/generated/a.png", "logo"),  # ... at any depth, named by dir itself
         ("x.log/a", "x.log"),
     ],
 )
@@ -176,6 +190,11 @@ def test_generated_directories_in_the_settings_pass():
     assert list(detect("generated/a.js and private/a.md", ctx())) == [
         (tl.GITIGNORED, "private/a.md")
     ]
+    # A public name inside a dir/* directory does not make the path public.
+    assert list(detect("logo/generated/a.png", ctx())) == [(tl.GITIGNORED, "logo/generated/a.png")]
+    # Names are compared case-sensitively on every platform, as checks.py does.
+    upper = tl.gitignored_detector(tl.parse_gitignore("Generated/\n"), settings)
+    assert list(upper("Generated/a.js", ctx())) == [(tl.GITIGNORED, "Generated/a.js")]
 
 
 # --------------------------------------------------------------------- what passes
@@ -192,6 +211,8 @@ PASSES = [
     "volume postgres_data:/var/lib/postgresql/data/pgdata",
     # System locations and placeholders.
     "Program: `C:" + BS + "Program Files" + BS + "Git" + BS + "bin" + BS + "bash.exe`",
+    "C:" + BS + "Program Files (x86)" + BS + "Git" + BS + "bin" + BS + "bash.exe",
+    "C:" + BS + "Windows is the system folder; so is C:/Windows.",
     "on Windows pass the full path, e.g. C:/path/to/law7/dist/index.js",
     "Windows: `C:" + BS + "Users" + BS + "<user>" + BS + "AppData" + BS + "Roaming`",
     "the forms (`/c/Users/…`, `/mnt/c/Users/…`, `/cygdrive/c/Users/…`) are refused",
@@ -275,6 +296,9 @@ def test_citations_are_found_outside_urls():
         ("line 1", "src/a.py", 2, 5),
         ("line 1", "README.md", 1, 1),
     ]
+    dashes = "README.md:10\u20139999 and src/a.py:2\u20145"
+    found = [(c.path, c.first, c.last) for c in tl.citations(dashes)]
+    assert found == [("README.md", 10, 9999), ("src/a.py", 2, 5)]
 
 
 def test_citations_that_hold_pass(repo):
@@ -288,6 +312,9 @@ def test_citations_that_hold_pass(repo):
     [
         ("src/a.py:6", "past the end (5 lines"),
         ("src/a.py:4-9", "past the end (5 lines"),
+        ("src/a.py:4\u20139", "past the end (5 lines"),  # an en dash range
+        ("src/a.py:2\u20135", None),
+        ("src/a.py:4\u20132", "is not a line range"),
         ("src/a.py:4-2", "is not a line range"),
         ("src/a.py:0", "is not a line range"),
         ("src/missing.py:1", "names no file"),

@@ -72,4 +72,7 @@ public_ignored_files = [".claude/settings.json", ".claude/settings.local.json"]
 # Drive-letter paths that name a system location or a placeholder, not someone's
 # machine: compared case-insensitively with what follows the drive (C:\Program Files\,
 # C:/path/to/). A segment such as <user> always makes a path a placeholder.
-public_absolute_prefixes = ["Program Files", "ProgramData", "Windows", "path/to"]
+# A prefix matches whole path segments only (C:\WindowsBackup is not C:\Windows).
+public_absolute_prefixes = [
+    "Program Files", "Program Files (x86)", "ProgramData", "Windows", "path/to",
+]
