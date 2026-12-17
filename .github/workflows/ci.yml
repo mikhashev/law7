@@ -188,12 +188,27 @@ jobs:
       # The commit-msg hook's check over every commit message in the range.
       # Dependabot is not exempted: all of its commit messages in this
       # repository pass (its sign-off address is allowlisted in config.toml).
+      # A pull request from a fork runs with --style-warnings: style rules
+      # (Cyrillic, bare #N, header) warn, private data still refuses. Its
+      # branch commits never reach main (merge is by squash, and the squash
+      # commit is checked on push), but the fork's branch is public.
       - name: Commit messages (checks.py log)
         if: ${{ !cancelled() && steps.range.outputs.base != '' }}
         env:
           BASE: ${{ steps.range.outputs.base }}
           HEAD_SHA: ${{ steps.range.outputs.head }}
-        run: python scripts/tools/git-hooks/checks.py log "$BASE..$HEAD_SHA"
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          flags=()
+          if [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+            flags=(--style-warnings)
+            echo "Mode: fork pull request; style findings warn, private data refuses."
+          else
+            echo "Mode: standard; every message rule refuses."
+          fi
+          python scripts/tools/git-hooks/checks.py log "${flags[@]}" "$BASE..$HEAD_SHA"
 
       - name: Secrets in the commits (gitleaks)
         if: ${{ !cancelled() && steps.range.outputs.base != '' }}

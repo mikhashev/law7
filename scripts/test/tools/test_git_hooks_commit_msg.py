@@ -233,6 +233,47 @@ def test_a_body_line_starting_with_a_hash_warns_because_an_editor_drops_it():
     assert len(report.warnings) == 1 and report.warnings[0].startswith("line 4:")
 
 
+# ------------------------------------------------- style warnings (fork pull requests)
+
+STYLE_MESSAGES = {
+    checks.Rule.EMPTY: "\n\n",
+    checks.Rule.CYRILLIC: "docs: x\n\nтекст\n",
+    checks.Rule.BARE_REFERENCE: "fix: crash, see " + H + "12\n",
+    checks.Rule.HEADER: "Add a tool\n",
+}
+
+
+def test_every_rule_but_private_data_is_a_style_rule():
+    assert checks.STYLE_RULES == set(checks.Rule) - {checks.Rule.PRIVATE_DATA}
+    assert set(STYLE_MESSAGES) == checks.STYLE_RULES
+
+
+@pytest.mark.parametrize("rule", sorted(STYLE_MESSAGES, key=lambda r: r.name))
+def test_a_style_rule_warns_with_style_warnings_and_refuses_without(rule):
+    message = STYLE_MESSAGES[rule]
+    strict = check(message)
+    assert strict.refusals and strict.style_warnings == []
+    relaxed = checks.check_message(message, ctx(), style_warnings=True)
+    assert relaxed.refusals == []
+    assert relaxed.style_warnings == strict.refusals
+    assert relaxed.warnings == strict.warnings
+
+
+def test_private_data_still_refuses_with_style_warnings():
+    address = "jane.roe" + AT + "mail.ru"
+    message = "Add a tool, see " + H + "12\n\nтекст\nAsk " + address + " for the logs.\n"
+    report = checks.check_message(message, ctx("sidecar project"), style_warnings=True)
+    assert len(report.refusals) == 1 and "e-mail address" in report.refusals[0]
+    assert len(report.style_warnings) == 3
+    denied = checks.check_message(GOOD + "\nSidecar Project.\n", ctx("sidecar project"), (), True)
+    assert denied.refusals and denied.style_warnings == []
+
+
+def test_style_warnings_change_nothing_for_a_clean_message():
+    report = checks.check_message(GOOD, ctx(), style_warnings=True)
+    assert (report.refusals, report.warnings, report.style_warnings) == ([], [], [])
+
+
 # ------------------------------------------------------------------------------ CLI
 
 
@@ -247,6 +288,24 @@ def test_the_cli_exit_status(tmp_path, monkeypatch):
     assert checks.main(["message", str(path)]) == 0
     with pytest.raises(SystemExit):
         checks.main(["message"])
+
+
+def test_the_cli_exit_status_with_style_warnings(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(CONFIG.denylist_env, str(tmp_path / "absent.txt"))
+    path = tmp_path / "COMMIT_EDITMSG"
+    for message in STYLE_MESSAGES.values():
+        path.write_text(message, encoding="utf-8")
+        capsys.readouterr()
+        assert checks.main(["message", str(path)]) == 1
+        assert "warning (style, fork PR)" not in capsys.readouterr().err
+        assert checks.main(["message", "--style-warnings", str(path)]) == 0
+        err = capsys.readouterr().err
+        assert "commit-msg check: warning (style, fork PR): line " in err
+        assert "refused" not in err
+    path.write_text("Add a tool\n\nAsk jane.roe" + AT + "mail.ru\n", encoding="utf-8")
+    assert checks.main(["message", "--style-warnings", str(path)]) == 1
+    err = capsys.readouterr().err
+    assert "warning (style, fork PR): line 1:" in err and "refused" in err
 
 
 def _git_repo(path):
@@ -294,3 +353,16 @@ def test_the_log_command_checks_every_message_in_a_range(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert checks.main(["log", "HEAD~1..HEAD"]) == 0
     assert checks.main(["log", "HEAD~2..HEAD"]) == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_the_log_command_with_style_warnings_refuses_only_private_data(tmp_path, monkeypatch):
+    monkeypatch.setenv(CONFIG.denylist_env, str(tmp_path / "absent.txt"))
+    git = _git_repo(tmp_path)
+    git("commit", "-q", "--allow-empty", "-m", "chore: start")
+    git("commit", "-q", "--allow-empty", "-m", "Fix the crash, see " + H + "3\n\nтекст")
+    git("commit", "-q", "--allow-empty", "-m", "fix: x\n\nAsk t" + AT + "x.ru")
+    monkeypatch.chdir(tmp_path)
+    assert checks.main(["log", "HEAD~2..HEAD~1"]) == 1
+    assert checks.main(["log", "--style-warnings", "HEAD~2..HEAD~1"]) == 0
+    assert checks.main(["log", "--style-warnings", "HEAD~2..HEAD"]) == 1
