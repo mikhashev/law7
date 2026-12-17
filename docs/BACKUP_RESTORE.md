@@ -68,6 +68,7 @@ cd ..
 # 5. Apply post-restore SQL migrations (Bash / Git Bash / WSL; see "Post-Restore Migrations" below)
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
 ```
 
 ### Legal Disclaimer
@@ -288,16 +289,18 @@ The published SHA-256 checksum (`70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c89544715
 
 ### 1. Schema and `consolidated_codes` Founding-Act Alignment (Recommended for All Restores)
 
-Both migrations are idempotent and align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`):
+These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`):
 
 - `docker/postgres/migrations/003_consolidated_codes_official_acts.sql` — verified founding acts, dates, and official URLs for all registered codes
 - `docker/postgres/migrations/004_consolidated_codes_referents.sql` — explicit `official_url_kind`, `official_text_eo_number`, and `ips_document_type` referents
+- `docker/postgres/migrations/013_source_provenance.sql` — the empty provenance schema of issue #103: `source_artifacts`, `source_retrievals`, `signature_checks`, nullable provenance columns on `document_content` and the trigger that clears them when the text changes. Schema only: no row is added or changed. It applies to a restored backup and to a fresh database alike; on a database built from the current `init.sql` it is a no-op.
 
 Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is not supported in Windows PowerShell 5.1):
 
 ```bash
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
 ```
 
 ### 2. Audited Article Corrections (`005`–`012`)
