@@ -136,6 +136,8 @@ docker compose up -d
 A backup is meant to be shared, so it must not carry personal data that the law does not require to be published. A detached signature from publication.pravo.gov.ru holds the certificate of the official who signed the act, with identifiers such as SNILS, a personal INN and an e-mail address ([SCOPE.md](SCOPE.md) §1.4). Before `pg_dump`, `backup.sh` runs `docker/public-dump-guard.sql` on the database and refuses to dump it when:
 
 - a `detached_signature` row of `source_artifacts` keeps its bytes in `raw_bytes` (the capture tool never writes them; keep signature files outside the database and the repository, `--keep-sig-dir`);
+- a `source_artifacts` row of any type keeps `raw_bytes` that contain the DER encoding of a certificate attribute holding a personal identifier (SNILS, INN, OGRNIP, e-mail): the object identifiers the commit hook refuses (`refuse_oids` in `scripts/tools/git-hooks/config.toml`);
+- a `source_artifacts.bytes_uri` is not a store key such as `sig/<sha256>.sig`, for example an absolute path or a `file:` URI that names a folder on someone's machine;
 - a `signature_checks.signer_observed` holds a key outside the allowlist of SCOPE.md §1.4, or an `INN_LE` value that is not exactly 10 digits (a 12-digit INN is a person's).
 
 `check-backup.sh` runs the same SQL on an archive: it restores only `source_artifacts` and `signature_checks` from the dump into a throwaway database inside the `law7-postgres` container, checks them and drops the database. It needs that container running, and it refuses the archive if the guard refuses. A dump made before migration 013 has no such tables and passes.

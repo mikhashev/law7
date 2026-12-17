@@ -143,3 +143,57 @@ def test_kept_signature_bytes_are_refused(conn):
 def test_signer_fields_outside_the_allowlist_are_refused(conn, observed, named):
     _check(conn, observed)
     assert named in _guard(conn)
+
+
+def _artifact(conn, artifact_type: str, *, raw: bytes | None = None, uri: str | None = None):
+    conn.exec_driver_sql(
+        "INSERT INTO source_artifacts (artifact_type, source_uri, retrieved_at, http_status,"
+        " source_sha256, source_bytes_len, raw_bytes, bytes_uri) VALUES (%(t)s,"
+        " 'http://portal.test/guard', now(), 200, %(h)s, %(n)s, %(raw)s, %(uri)s)",
+        {"t": artifact_type, "h": next(_SHAS), "n": len(raw) if raw else 1, "raw": raw, "uri": uri},
+    )
+
+
+def _der_oid(dotted: str) -> bytes:
+    from asn1crypto import core
+
+    return core.ObjectIdentifier(dotted).dump()
+
+
+@pytest.mark.parametrize(
+    "oid", ["1.2.643.100.3", "1.2.643.3.131.1.1", "1.2.643.100.5", "1.2.840.113549.1.9.1"]
+)
+@pytest.mark.parametrize("artifact_type", ["pdf_as_published", "api_json", "html_page"])
+def test_raw_bytes_of_any_type_with_a_personal_attribute_are_refused(conn, oid, artifact_type):
+    _artifact(conn, artifact_type, raw=b"%PDF-1.7 " + _der_oid(oid) + b"\x0c\x03abc")
+    assert "personal identifier" in _guard(conn)
+
+
+def test_raw_bytes_without_those_attributes_pass(conn):
+    # organizationName and the messageDigest attribute: neither holds a personal identifier
+    _artifact(conn, "pdf_as_published", raw=b"%PDF-1.7 " + _der_oid("2.5.4.10"))
+    _artifact(conn, "api_json", raw=b"{}" + _der_oid("1.2.840.113549.1.9.4"))
+    assert _guard(conn) is None
+
+
+HEX = "ab" * 32
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "file:///C:/Users/" + "<user>" + f"/sig/{HEX}.sig",
+        f"/srv/law7/sig/{HEX}.sig",
+        f"sig/{HEX}.pdf",
+        f"sig/{HEX.upper()}.sig",
+    ],
+)
+def test_a_bytes_uri_that_is_not_a_store_key_is_refused(conn, uri):
+    _artifact(conn, "detached_signature", uri=uri)
+    assert "not a store key" in _guard(conn)
+
+
+def test_store_keys_pass(conn):
+    _artifact(conn, "detached_signature", uri=f"sig/{HEX}.sig")
+    _artifact(conn, "pdf_as_published", uri=f"pdf/{HEX}.pdf")
+    assert _guard(conn) is None

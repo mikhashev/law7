@@ -305,8 +305,12 @@ verify_public_dump_guard() {
         docker exec "$container" psql -U law7 -d "$scratch" -q \
             -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp"' || status=1
     fi
+    # The tables and their rows only: no post-data (keys, indexes, foreign keys to tables
+    # such as documents that the throwaway database lacks). pg_restore -t already leaves
+    # those out; the sections say so explicitly. The guard needs only the rows.
     if [ $status -eq 0 ]; then
         docker exec "$container" pg_restore -U law7 -d "$scratch" --no-owner \
+            --section=pre-data --section=data \
             -t source_artifacts -t signature_checks "$inside" || status=1
     fi
     if [ $status -eq 0 ]; then
