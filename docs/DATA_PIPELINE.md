@@ -495,9 +495,9 @@ uv run python scripts/country_modules/russia/import/import_ministry_letters.py -
 - `--source {answers,general_documents}` - Minfin source (answers or general documents)
 
 **Features:**
-- Batch inserts (500 records per batch)
-- Upsert with unique constraint to avoid duplicates
-- Rate limiting (10s pause every 100 documents)
+- Scraping rate limit: `MinistryScraper._fetch_html` enforces `IMPORT_REQUEST_DELAY` (default `2` seconds between HTTP requests — at most `0.5` requests/second towards `minfin.gov.ru`, `nalog.gov.ru`, and `rostrud.gov.ru`), with exponential backoff (`1s`, `2s`, up to `3` attempts) on errors
+- Batch inserts: `import_ministry_letters.py` fetches all letters into memory first, then writes up to `500` records per PostgreSQL transaction (`ON CONFLICT DO UPDATE` upsert)
+- Pause between writes: `import_ministry_letters.py` sleeps `10s` after each committed `500`-row batch when more batches remain (implemented as `total_processed % 100 == 0 and total_processed < len(letters)` where `batch_size = 500`, so no `10s` pause runs after the final batch)
 - Resume capability for failed documents
 
 **Current Status:**

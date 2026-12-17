@@ -26,7 +26,7 @@ import aiohttp
 from bs4 import BeautifulSoup
 
 from scripts.country_modules.base.scraper import BaseScraper, RawDocument
-from scripts.core.config import get_settings
+from scripts.core.config import get_settings, IMPORT_REQUEST_DELAY
 from scripts.core.db import get_db_connection
 from sqlalchemy import text
 
@@ -172,9 +172,12 @@ class MinistryScraper(BaseScraper):
         settings = get_settings()
         self.timeout = settings.http_timeout
         self.batch_size = settings.batch_size
+        self.request_delay = float(getattr(settings, "import_request_delay", IMPORT_REQUEST_DELAY))
         self.max_retries = 3
         self._session = None
         self._connector = None
+        self._last_request_time: Optional[float] = None
+        self._rate_lock: Optional[asyncio.Lock] = None
 
     @property
     def country_id(self) -> str:
@@ -200,6 +203,21 @@ class MinistryScraper(BaseScraper):
             )
         return self._session
 
+    async def _wait_for_rate_limit(self) -> None:
+        """Pause between requests to honor IMPORT_REQUEST_DELAY towards source portals."""
+        if self.request_delay <= 0:
+            return
+        if self._rate_lock is None:
+            self._rate_lock = asyncio.Lock()
+        async with self._rate_lock:
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            if self._last_request_time is not None:
+                remaining = self.request_delay - (now - self._last_request_time)
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+            self._last_request_time = loop.time()
+
     async def _fetch_html(self, url: str) -> str:
         """
         Fetch HTML content from URL with retry logic.
@@ -214,6 +232,7 @@ class MinistryScraper(BaseScraper):
 
         for attempt in range(self.max_retries):
             try:
+                await self._wait_for_rate_limit()
                 async with session.get(url) as response:
                     response.raise_for_status()
                     return await response.text()
