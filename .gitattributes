@@ -1,0 +1,57 @@
+# Line endings and byte fidelity. The rule behind this file is in docs/SCOPE.md
+# ("Official bytes and derived text"): official artefacts are hashed exactly as
+# received and never normalised; derived text follows the canonical bytes rule
+# (UTF-8 without BOM, LF). Without this file, core.autocrlf=true on Windows
+# rewrites LF to CRLF on checkout and changes the sha256 of every text file.
+
+# Default: git decides text vs binary; text is stored and checked out as LF on
+# every platform, whatever core.autocrlf says.
+* text=auto eol=lf
+
+# Shell scripts and git hooks must stay LF or bash refuses them.
+*.sh text eol=lf
+.githooks/** text eol=lf
+.husky/** text eol=lf
+
+# Windows-only scripts keep CRLF. None are tracked today; listed so a future one
+# does not inherit eol=lf.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Official binary formats: never converted, never diffed as text.
+*.pdf binary
+*.sig binary
+*.p7s binary
+*.p7m binary
+*.cer binary
+*.der binary
+
+# Images, archives, other binaries.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.tif binary
+*.tiff binary
+*.gz binary
+*.tgz binary
+*.zip binary
+*.7z binary
+*.bz2 binary
+*.xz binary
+*.tar binary
+*.docx binary
+*.xlsx binary
+*.doc binary
+*.rtf binary
+
+# Raw official responses (XML, JSON, HTML exactly as the source served them) go
+# in a fixtures/official/ directory and are stored byte for byte: no line-ending
+# conversion on any platform, so their sha256 survives checkout. Nothing lives
+# there yet: scripts/samples/ and scripts/test/fixtures/ hold no response whose
+# bytes are known to match what the source served (see docs/SCOPE.md), so they
+# are derived text under the default rule above.
+**/fixtures/official/** -text
