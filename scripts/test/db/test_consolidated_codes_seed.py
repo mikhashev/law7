@@ -9,8 +9,16 @@ This module parses the `INSERT INTO consolidated_codes ... VALUES` statement out
 docker/postgres/init.sql and compares EVERY seeded column with the live rows - not
 just the founding-act ones and not just the row count. The narrower comparison used
 to pass while init.sql and the live DB disagreed on name/short_name/description for
-eight rows. Parsing-only checks always run; the comparison skips cleanly when no
-database is reachable (CI without Docker).
+eight rows. Parsing-only checks always run. The comparison with a live database is
+opt-in, like scripts/test/db/test_source_provenance_live.py: it runs only when
+``LAW7_TEST_SCRATCH_DB`` names a scratch database, for example one made with
+``CREATE DATABASE law7_scratch TEMPLATE law7`` (the copy holds the same rows, so the check
+keeps its meaning), and skips without it. The variable may not name ``law7``: the working
+database is never read. Only the database name comes from the variable; host, port, user and
+password come from the pipeline settings (``DB_HOST``, ``DB_PORT``, ``DB_USER``,
+``DB_PASSWORD``; see scripts/core/config.py), and ``DB_NAME`` is never used, so a ``.env``
+pointing at the working database is not followed. The tests at the end of the file check this
+guard offline.
 
 It also guards the referent rules settled in migration 004: official_url_kind must
 describe the URL actually stored, the Constitution's 2020 official text must never
@@ -20,6 +28,8 @@ convention.
 
 from __future__ import annotations
 
+import ast
+import os
 import re
 from pathlib import Path
 
@@ -332,22 +342,65 @@ def test_short_name_is_a_display_label_and_not_a_key(seed):
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def live_rows():
-    """Rows from the running database, or skip when it is not reachable."""
-    try:
-        from sqlalchemy import text
+SCRATCH_DB_VARIABLE = "LAW7_TEST_SCRATCH_DB"
+WORKING_DB = "law7"
 
-        from scripts.core.db import get_db_connection
+
+def scratch_database_name() -> str:
+    """The scratch database named by the opt-in variable.
+
+    Skips when the variable is unset or empty and refuses (fails) when it names the working
+    database. Connects to nothing.
+    """
+    name = os.environ.get(SCRATCH_DB_VARIABLE, "").strip()
+    if not name:
+        pytest.skip(f"opt-in: set {SCRATCH_DB_VARIABLE} to the name of a scratch database")
+    if name.lower() == WORKING_DB:
+        pytest.fail(
+            f"{SCRATCH_DB_VARIABLE}={name!r} names the working database; "
+            "use a scratch copy (CREATE DATABASE <name> TEMPLATE law7)",
+            pytrace=False,
+        )
+    return name
+
+
+def load_live_rows() -> dict[str, dict]:
+    """Rows of the scratch database, or skip when it is not named or not reachable.
+
+    The engine is bound to the scratch database only, never to ``DB_NAME``.
+    """
+    name = scratch_database_name()
+    try:
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.engine import URL
+
+        from scripts.core import config
     except Exception as exc:  # pragma: no cover - import environment dependent
         pytest.skip(f"database client unavailable: {exc}")
 
-    query = text("SELECT code, " + ", ".join(COMPARED) + " FROM consolidated_codes")
+    url = URL.create(
+        "postgresql",
+        username=config.DB_USER,
+        password=config.DB_PASSWORD or None,
+        host=config.DB_HOST,
+        port=config.DB_PORT,
+        database=name,
+    )
+    query = text("SELECT current_database() AS db")
+    rows_query = text("SELECT code, " + ", ".join(COMPARED) + " FROM consolidated_codes")
+    engine = create_engine(url)
     try:
-        with get_db_connection() as conn:
-            result = conn.execute(query).mappings().all()
+        with engine.connect() as conn:
+            current = conn.execute(query).scalar()
+            if current.lower() == WORKING_DB:  # belt and braces: never the working database
+                pytest.fail(f"connected to {current!r}, refusing", pytrace=False)
+            result = conn.execute(rows_query).mappings().all()
+    except pytest.fail.Exception:
+        raise
     except Exception as exc:
-        pytest.skip(f"database not reachable: {exc}")
+        pytest.skip(f"scratch database not reachable: {exc}")
+    finally:
+        engine.dispose()
 
     def value(row, column):
         raw = row[column]
@@ -356,6 +409,12 @@ def live_rows():
         return raw
 
     return {row["code"]: {c: value(row, c) for c in COMPARED} for row in result}
+
+
+@pytest.fixture(scope="module")
+def live_rows():
+    """Rows from the scratch database named by LAW7_TEST_SCRATCH_DB (skips without it)."""
+    return load_live_rows()
 
 
 def test_live_db_has_the_same_codes_as_init_sql(seed, live_rows):
@@ -376,3 +435,95 @@ def test_live_db_matches_init_sql_in_every_seeded_column(seed, live_rows):
             if expected != actual:
                 drift.append(f"{code}.{column}: init.sql={expected!r} db={actual!r}")
     assert not drift, "init.sql and the live DB have drifted:\n" + "\n".join(drift)
+
+
+# ---------------------------------------------------------------------------
+# The opt-in guard of the comparison, exercised offline (no database is needed)
+# ---------------------------------------------------------------------------
+
+
+def _forbid_connections(monkeypatch):
+    """Make every way of opening a connection raise, and record the attempts."""
+    import sqlalchemy
+
+    import scripts.core.db as pipeline_db
+
+    attempts: list[str] = []
+
+    def refuse(label):
+        def _raise(*args, **kwargs):
+            attempts.append(label)
+            raise AssertionError(f"{label} must not be called")
+
+        return _raise
+
+    monkeypatch.setattr(pipeline_db, "get_db_connection", refuse("get_db_connection"))
+    monkeypatch.setattr(sqlalchemy, "create_engine", refuse("create_engine"))
+    return attempts
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_live_comparison_skips_without_the_variable_and_does_not_connect(monkeypatch, value):
+    attempts = _forbid_connections(monkeypatch)
+    if value is None:
+        monkeypatch.delenv(SCRATCH_DB_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(SCRATCH_DB_VARIABLE, value)
+    monkeypatch.setenv("DB_NAME", "law7_ignored")
+    with pytest.raises(pytest.skip.Exception):
+        load_live_rows()
+    assert attempts == []
+
+
+@pytest.mark.parametrize("value", ["law7", "LAW7", " law7 ", "Law7"])
+def test_live_comparison_refuses_the_working_database_and_does_not_connect(monkeypatch, value):
+    attempts = _forbid_connections(monkeypatch)
+    monkeypatch.setenv(SCRATCH_DB_VARIABLE, value)
+    with pytest.raises(pytest.fail.Exception, match="working database"):
+        load_live_rows()
+    assert attempts == []
+
+
+@pytest.mark.parametrize("value", ["law7_scratch", " law7_seed ", "law7x", "law70"])
+def test_scratch_guard_accepts_other_names(monkeypatch, value):
+    monkeypatch.setenv(SCRATCH_DB_VARIABLE, value)
+    assert scratch_database_name() == value.strip()
+
+
+def test_live_comparison_takes_the_database_name_from_the_variable_and_ignores_db_name(
+    monkeypatch,
+):
+    import sqlalchemy
+
+    captured = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_create_engine(url, *args, **kwargs):
+        captured.append(url)
+        raise Stop
+
+    monkeypatch.setattr(sqlalchemy, "create_engine", fake_create_engine)
+    monkeypatch.setenv(SCRATCH_DB_VARIABLE, "law7_scratch")
+    monkeypatch.setenv("DB_NAME", "law7")
+    with pytest.raises(Stop):
+        load_live_rows()
+    assert [u.database for u in captured] == ["law7_scratch"]
+
+
+def test_the_file_never_opens_a_connection_through_the_pipeline_settings():
+    """get_db_connection() follows DB_NAME from .env, i.e. the working database by default."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    offenders = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            offenders += [a.name for a in node.names if a.name in {"get_db_connection", "DB_NAME"}]
+        elif isinstance(node, ast.Attribute) and node.attr in {"DB_NAME", "DATABASE_URL"}:
+            offenders.append(node.attr)
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if name == "get_db_connection":
+                offenders.append(name)
+    assert not offenders, f"connects through settings that follow DB_NAME: {offenders}"
