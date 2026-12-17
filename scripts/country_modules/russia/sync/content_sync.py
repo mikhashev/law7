@@ -2,7 +2,6 @@
 Content and Embeddings Sync Script for law7 (Russia).
 
 Extracts document content and generates embeddings for semantic search.
-Based on ygbis patterns for batch processing and progress tracking.
 
 This is the Russia-specific content sync service for Russian legal documents.
 """

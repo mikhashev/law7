@@ -2,7 +2,6 @@
 Initial sync script for law7 (Russia).
 
 Fetches all documents from pravo.gov.ru and stores them in the database.
-Based on ygbis patterns for batch processing and error handling.
 
 This is the Russia-specific initial sync service for fetching official
 Russian legal documents from pravo.gov.ru.

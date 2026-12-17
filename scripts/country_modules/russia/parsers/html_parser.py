@@ -6,8 +6,6 @@ Since pravo.gov.ru PDFs are scanned images (not text-based), this parser:
 2. Provides optional OCR support for scanned PDFs (requires Tesseract)
 3. Handles both cases gracefully
 
-Based on ygbis patterns for error handling and logging.
-
 This is the Russia-specific parser for the official Russian legal document portal.
 """
 import hashlib
@@ -291,14 +289,12 @@ class PravoContentParser:
         """
         Fetch document content using Selenium WebDriver to execute JavaScript.
 
-        This follows the pattern used in ygbis project for iframe content extraction:
+        Iframe content extraction workflow:
         1. Navigate to page
         2. Wait for iframe
         3. Switch to iframe
         4. Wait for content to load
         5. Extract page source after JavaScript execution
-
-        Pattern source: ygbis/services/deep_parser/worker.py (lines 200-224)
 
         Args:
             eo_number: Document eoNumber (e.g., '0001202405140009')

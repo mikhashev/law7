@@ -2,6 +2,8 @@
 name = "law7"
 version = "0.1.0"
 description = "Data pipeline for law7 - crawls, parses, and indexes legal documents"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "LICENSE-EXCEPTION.md"]
 authors = [
     { name = "Mike Shevchenko", email = "legoogmiha@gmail.com" },
     { name = "Law7 Contributors" },

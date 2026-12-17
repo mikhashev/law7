@@ -1,7 +1,6 @@
 """
 Qdrant Vector Indexer for semantic search.
 Stores and retrieves document embeddings using Qdrant.
-Based on ygbis patterns for batch processing and error handling.
 """
 import logging
 from typing import Any, Dict, List, Optional, Union

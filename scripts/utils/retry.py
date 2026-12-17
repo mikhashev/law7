@@ -1,6 +1,5 @@
 """
 Retry utilities with exponential backoff pattern.
-Based on ygbis retry pattern.
 """
 import logging
 import time
@@ -15,7 +14,7 @@ T = TypeVar("T")
 
 def calculate_backoff_delay(attempt: int) -> int:
     """
-    Calculate exponential backoff delay (ygbis pattern).
+    Calculate exponential backoff delay.
 
     Args:
         attempt: The retry attempt number (0-indexed)

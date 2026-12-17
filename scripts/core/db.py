@@ -1,6 +1,5 @@
 """
 Database connection utilities.
-Based on ygbis database patterns.
 """
 import logging
 from contextlib import contextmanager
@@ -23,7 +22,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 @contextmanager
 def get_db_connection():
     """
-    Context manager for database connections (ygbis pattern).
+    Context manager for database connections.
     Ensures connection is closed after use.
 
     Example:
