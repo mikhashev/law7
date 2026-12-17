@@ -196,7 +196,7 @@ class MinistryLetterImporter:
             return {"letters": 0, "errors": len(letters)}
 
         # Process in batches of 500 for optimal PostgreSQL performance
-        # See: docs/AI_WORKFLOW.md - "Batch Operations for Database Performance"
+        # See: docs/DATA_PIPELINE.md - "Batch Writes to PostgreSQL"
         batch_size = 500
         for batch_start in range(0, len(letters), batch_size):
             batch_end = min(batch_start + batch_size, len(letters))

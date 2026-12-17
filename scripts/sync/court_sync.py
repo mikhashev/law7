@@ -2,7 +2,7 @@
 Court decision sync script for Law7 (Russia).
 
 Fetches court decisions from pravo.gov.ru and stores them in the database.
-Follows AI_WORKFLOW.md guidelines for batch operations and performance.
+Follows the batch-write guidance in docs/DATA_PIPELINE.md ("Batch Writes to PostgreSQL").
 
 This is the initial implementation for Phase 1 (Foundation) of the court
 decision fetching feature.
@@ -38,7 +38,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Constants following AI_WORKFLOW.md batch operations guidelines
+# Constants following docs/DATA_PIPELINE.md, "Batch Writes to PostgreSQL"
 BATCH_SIZE = 500  # Optimal batch size for PostgreSQL
 RATE_LIMIT_DELAY = 10  # Seconds per 100 documents (respectful rate limiting)
 
@@ -181,7 +181,7 @@ class CourtSyncService:
         """
         Sync decisions to database in batches.
 
-        Follows AI_WORKFLOW.md batch operations guidelines:
+        Follows docs/DATA_PIPELINE.md, "Batch Writes to PostgreSQL":
         - Batch size of 500 for optimal PostgreSQL performance
         - Single commit per batch
         - Rate limiting between batches
@@ -294,7 +294,7 @@ class CourtSyncService:
         Save a batch of decisions and article references to database.
 
         Uses batch INSERT with executemany for optimal performance
-        (per AI_WORKFLOW.md guidelines).
+        (per docs/DATA_PIPELINE.md, "Batch Writes to PostgreSQL").
 
         Args:
             decisions_data: List of decision records

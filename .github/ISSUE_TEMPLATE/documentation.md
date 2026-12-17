@@ -15,9 +15,14 @@ A clear and concise description of the documentation issue.
 
 - [ ] README.md
 - [ ] CONTRIBUTING.md
-- [ ] docs/AI_WORKFLOW.md
-- [ ] docs/DATA_PIPELINE.md
+- [ ] AGENTS.md
+- [ ] docs/VISION.md
+- [ ] docs/SCOPE.md
 - [ ] docs/ROADMAP.md
+- [ ] docs/GLOSSARY.md
+- [ ] docs/adr/
+- [ ] docs/SETUP.md
+- [ ] docs/DATA_PIPELINE.md
 - [ ] Code comments
 - [ ] API documentation
 - [ ] Other (please specify):

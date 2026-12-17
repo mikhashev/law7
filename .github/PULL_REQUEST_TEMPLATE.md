@@ -24,6 +24,7 @@ Fixes #
 - [ ] Node CI gates pass (`python scripts/tools/ci/check_tsc.py` and `python scripts/tools/ci/check_vitest.py`)
 - [ ] Python CI gates pass (`uv run python scripts/tools/ci/check_ruff.py` and `uv run python scripts/tools/ci/check_pytest.py`)
 - [ ] Every claim in this PR description (test counts, legal citations, DB row checks) was verified directly
+- [ ] I ran `python scripts/tools/text_leakcheck.py` on this PR description before posting it (`-` reads it from stdin)
 - [ ] My commits went through the commit hooks (`git config core.hooksPath scripts/tools/git-hooks`), without `--no-verify`; CI runs the same checks
 
 ## Testing
