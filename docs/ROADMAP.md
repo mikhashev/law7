@@ -106,7 +106,7 @@ To keep Phase 1 focused on provenance and verifiable history, pull requests in t
 - **OCR model benchmarking ([issue #26](https://github.com/mikhashev/law7/issues/26)):** Evaluated once Stage 3 provenance anchoring is in place and body extraction is needed for consolidation.
 - **P2P transport, blockchain, or messenger coupling ([issue #11](https://github.com/mikhashev/law7/issues/11)):** Verification works through hashes and signed manifests; distribution transport stays pluggable and out of scope in Phase 1.
 - **New MCP tools beyond the existing tool set (see [SCOPE.md](SCOPE.md)):** Making the current tools truthful, well-validated, and provenance-aware takes priority over expanding the tool surface.
-- **Second country adapter before Stages 3–4:** Adding another jurisdiction before provenance and consolidation are proven would only copy unverified third-party consolidations.
+- **Code for a new country before the opening condition is met:** Country proposals are welcome now as issues (use the [Country proposal](../.github/ISSUE_TEMPLATE/country_proposal.md) issue template). Pull requests adding a country's source adapter code are accepted once all three gates in [issue #120](https://github.com/mikhashev/law7/issues/120) are met: (a) Stage 3 items 1–5 are done, including an independent `verify.py` run by someone without access to our database; (b) the adapter kit exists (contract ADR, template, conformance suite, schema generalisation); (c) a UK pilot run by the maintainers has passed as a contract test.
 
 ## Standing Commitments
 
