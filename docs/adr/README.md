@@ -6,7 +6,7 @@ An architecture decision record (ADR) states how one design question was settled
 
 | Number | Title | Status |
 |---|---|---|
-| — | No ADRs yet | — |
+| [0001](0001-provenance-storage.md) | Store provenance as source artifacts, retrievals and signature checks | accepted |
 
 ## Process
 
