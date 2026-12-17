@@ -116,8 +116,9 @@ Compose v2. First download the public snapshot into `docker/backups/` (link and 
 ```bash
 git clone https://github.com/mikhashev/law7 && cd law7
 cp .env.example .env && cp docker/.env.example docker/.env
-cd docker && docker compose up -d && ./restore.sh law7_backup_20260211_014519 && cd ..
+cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20260211_014519 && cd ..
 npm ci && npm run build
+# Linux/macOS; on Windows pass the full path, e.g. C:/path/to/law7/dist/index.js
 claude mcp add law7 -- node "$(pwd)/dist/index.js"
 ```
 

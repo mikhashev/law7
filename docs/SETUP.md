@@ -18,8 +18,8 @@ What the data contains, and how old it is, is in [SCOPE.md](SCOPE.md). The words
 - Python **3.11.5+** with [uv](https://docs.astral.sh/uv/)
 - Docker with Compose v2 (`docker compose`)
 
-> **Ports:** PostgreSQL runs on **5433** and Qdrant on **6333**. These non-default ports avoid
-> conflicts with other local containers.
+> **Ports:** PostgreSQL is published on **5433** instead of its default 5432, to avoid conflicts
+> with a local PostgreSQL. Qdrant uses its default port **6333**.
 
 The MCP server reads from a local PostgreSQL database, so set up PostgreSQL and load data
 (step 1 and step 2) before you connect an assistant (step 3).
@@ -60,7 +60,7 @@ cp docker/.env.example docker/.env
 
 # 3. Start Docker services and restore the backup
 cd docker
-docker compose up -d
+docker compose up -d --wait
 ./restore.sh law7_backup_20260211_014519
 cd ..
 
