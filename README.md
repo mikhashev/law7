@@ -57,7 +57,7 @@ Green: exists today. Yellow: partly exists. Grey, dashed: planned.
 
 | Step | Today | Planned |
 |---|---|---|
-| Official artifact | **Exists at the source.** Each document record carries its official identifier (`eo_number`), from which the publication URL can be rebuilt; each consolidated code is anchored to its founding act. Nothing from the artifact itself is stored. | — |
+| Official artifact | **Exists at the source.** Each document record carries its official identifier (`eo_number`), from which the publication URL can be rebuilt; each consolidated code is linked to its founding act. Nothing from the artifact itself is stored. | — |
 | `sha256` + retrieval date | **Not built.** No hash of the source artifact and no retrieval date are stored. | Stage 3.2: per-document `source_sha256`, `source_retrieved_at` and signature status. |
 | Extracted text + `extractor_id@version` | **Partial.** Text is stored with an MD5 `text_hash` of our own copy, which detects changes but proves nothing about the source. The extractor and its version are not recorded. | Stage 3.1 makes extraction deterministic; the manifest (Stage 3.4) records the extractor and its version for each text. |
 | Article version | **Partial.** Each consolidated code article holds a single imported version. There is no dated history. | Stage 4: dated versions built from the amending acts. |

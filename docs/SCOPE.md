@@ -38,7 +38,7 @@ Two probes on 2026-09-14 draw the same border. The founding acts of 21 of the 23
 | after ~2012, regional | yes | yes (sampled) |
 | after ~2012, federal | yes | not served (sampled) |
 
-Consequences: for 22 of the 23 codes "signed" is unreachable in principle; a reconstruction of a code as of a date before the horizon rests on an unverifiable foundation (the base text and the early amendments), and because amendments address the text textually, an error in that foundation propagates silently through every later step. The horizon is a property of each country adapter, not a general assumption.
+Consequences: for 22 of the 23 codes "signed" is unreachable in principle; a reconstruction of a code as of a date before the horizon rests on an unverifiable foundation (the base text and the early amendments), and because amendments address the text textually, an error in that foundation propagates silently through every later step. The horizon is a property of each country adapter, not a general assumption. Available and signed are the two parts of the *anchored* state (§1.3).
 
 ### 1.2 Official bytes and derived text
 
@@ -48,6 +48,30 @@ Two kinds of bytes get hashed, and only one of them may ever be normalised.
 - **Derived text** — our extraction from an official artifact. It follows the **canonical bytes rule** `lf-utf8-nobom-v1`: UTF-8 without a byte-order mark, CRLF and lone CR turned into LF, nothing else changed. From Stage 3.2 ([issue #103](https://github.com/mikhashev/law7/issues/103)) its hash will be computed after the rule is applied, with the rule's identifier stored next to every derived hash, so a later version of the rule cannot silently invalidate old hashes. Today the rule is defined and tested, and no stored hash uses it yet. Implementation: `scripts/core/canonical_bytes.py`; test: `scripts/test/test_canonical_bytes.py` (the kremlin extractor run twice gives identical bytes; CRLF and BOM variants of the input give the same bytes).
 
 Measured 2026-12-17: no committed file is a verified official artifact. `scripts/samples/*.json` (publication.pravo.gov.ru, committed 2026-01-19) were not written by the committed `api_explorer.py`, which saves indented JSON while the samples are compact, and no request URI, retrieval time or hash was recorded for them. `document_detail_sample.json` is an HTML page whose original line endings are unknown: without `.gitattributes`, a commit from a `core.autocrlf=true` checkout turns CRLF into LF on the way into the index. `scripts/test/fixtures/` holds an excerpt cut from a web.archive.org capture and project-made JSON. All of them are derived text.
+
+### 1.3 Artifact states: anchored, reproducible, heuristic
+
+Every stored object supports one of three kinds of claim. The manifest, `verify.py` and the adapter contract name the state of each object. The state says how the object can be checked. It says nothing about the object's quality.
+
+| State | What it is | How it is verified |
+|---|---|---|
+| **anchored** | The bytes of an official artifact exactly as the source served them: a PDF, a detached `.sig`, an XML or JSON response, hashed as received (§1.2). It splits into the two properties of §1.1. **Available**: the bytes can be fetched and their hash shown (integrity). **Signed**: a signature over those bytes can be fetched and checked (authorship). The signature is checked over the available bytes, so a signed artifact is also available. An available artifact need not be signed. "Anchored" without saying which is a claim without a referent. | The hash of the bytes as received, plus `retrieved_at` and the exact request URI. All three are part of the claim: the portal may replace a file and keep its publication details (§1, Provenance), so a hash without its retrieval time and URI proves nothing. |
+| **reproducible** | Derived from anchored artifacts by a deterministic program whose version is recorded: article text extracted from a PDF, a consolidated version of an article. | Re-derivation: the same anchored input and the same `extractor_id@version` (or `consolidator_id@version`) give the same bytes under the canonical bytes rule (§1.2). Not by comparing hashes with anyone else's text. A 2026-09 test of a third-party UK corpus against legislation.gov.uk found 0 of 50 sampled point-in-time texts byte-identical to the official XML. That is expected for derived text. That corpus's conversion was not versioned, so it could not be re-derived either. |
+| **heuristic** | Produced by OCR, an LLM, manual markup or manual correction. | Not verified. It is labelled heuristic wherever it is served and is never presented as verified. |
+
+**The weakest link decides.** An object is never in a stronger state than the weakest link in its chain. Text derived by a deterministic program from a heuristic input, such as OCR output, is heuristic. A reproducible object that is corrected by hand becomes heuristic. Text derived by a program from bytes that were not anchored, or by an extractor whose version was not recorded, cannot be re-derived by anyone else. Its state is **heuristic**, with the reason *unverified derived text*: it is labelled the way heuristic objects are and never presented as verified. There are exactly three states; the reason only says why an object is heuristic. An object moves to a stronger state only when the missing link is supplied (the input captured, the version recorded) and the object is derived again. It is never relabelled in place.
+
+**Today's Russian objects.** Measured 2026-12-17 in the repository: no object in the database is anchored yet. `docker/postgres/init.sql` has no column for a source hash, a retrieval time or a stored signature ([issue #103](https://github.com/mikhashev/law7/issues/103)), and no script records an extractor version. The "Today" column restates measurements already in §1 and adds none. The "Can reach" column is a classification rule, not a measurement.
+
+| Object | Can reach | Today |
+|---|---|---|
+| Publication PDF (`/file/pdf?eoNumber=…`) | anchored, available. Also signed where a detached `.sig` is served for that document and checks over its bytes, recorded per document and never inferred from the `eo_number` prefix. | Not captured, no hash stored. `pdf_file_size` is not an anchor, because a size survives a byte-for-byte substitution. |
+| Detached signature (`/file/sig?eoNumber=…`) | anchored, available: an official artifact in its own right, stored as raw bytes with their hash. | Not captured. |
+| `document_content.full_text` | As metadata, reproducible once the portal response it is taken from is anchored. Never as the text of the act: it is the annotation and heading layer, not the body. | heuristic (unverified derived text): the portal responses and pages it was taken from were not kept. |
+| Text extracted from a PDF text layer | reproducible, once the PDF is anchored and the extractor's version is recorded with the canonical bytes rule identifier. | Does not exist. The body was never extracted. |
+| OCR text of a raster PDF | heuristic, whatever engine produced it. | Does not exist (`use_ocr=False`). |
+| Imported code articles (`code_article_versions`) | reproducible, once the input page is captured as an anchored artifact and the import extractor's version is pinned and recorded. | heuristic (unverified derived text): a program produced them from HTML pages, but neither the input bytes nor the extractor version were kept. In a database where the audited correction migrations (§3) are applied, the rows they change carry manual corrections and are heuristic, however carefully the corrections were checked. |
+| Consolidated article versions | reproducible, verified by running the same consolidator version on the same anchored inputs. | Does not exist. `amendment_applications` is empty (§1, Article history). |
 
 ## 2. What this project is not
 
