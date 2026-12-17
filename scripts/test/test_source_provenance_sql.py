@@ -116,6 +116,12 @@ def test_only_idempotent_statements(body: str):
     assert "CREATE OR REPLACE FUNCTION document_content_clear_stale_provenance()" in code
     assert "CREATE OR REPLACE TRIGGER document_content_clear_stale_provenance" in code
     assert not re.search(r"\bDROP\b", code)
+    # ADD CONSTRAINT only inside a DO block that first checks pg_constraint.
+    for match in re.finditer(r"ADD CONSTRAINT (\w+)", code):
+        block_start = code.rfind("DO $$", 0, match.start())
+        assert block_start != -1, match.group(1)
+        guard = code[block_start : match.start()]
+        assert "IF NOT EXISTS" in guard and "FROM pg_constraint" in guard, match.group(1)
 
 
 def test_no_backfill(body: str):
@@ -164,6 +170,7 @@ def test_text_hash_is_documented_as_legacy_and_not_provenance(body: str):
         "CHECK (http_status = 200)",
         "CHECK (source_sha256 ~ '^[0-9a-f]{64}$')",
         "CHECK (derived_sha256 ~ '^[0-9a-f]{64}$')",
+        "CHECK (derived_sha256 IS NULL OR canonical_bytes_rule IS NOT NULL)",
         "CHECK (source_bytes_len >= 0)",
         "CHECK (content_length IS NULL OR content_length = source_bytes_len)",
         "CHECK (raw_bytes IS NULL OR octet_length(raw_bytes) = source_bytes_len)",
