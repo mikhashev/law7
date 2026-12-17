@@ -11,13 +11,22 @@ Thanks for contributing to Law7. This page explains how to propose, verify, and 
 
 ## How the Project Thinks
 
-Read the repository top-down before changing behaviour:
+Every change sits at the end of one chain of reasoning. Read it top-down before changing behaviour; each link answers one question and points to the next:
 
-1. [docs/VISION.md](docs/VISION.md) — why the project exists (`Phase 1` Russia PoC -> `Phase 2` global verifiable layer).
-2. [docs/SCOPE.md](docs/SCOPE.md) — what is true today, measured against the live database snapshot. Coverage counts live here and nowhere else; never invent or estimate counts from memory.
-3. [docs/ROADMAP.md](docs/ROADMAP.md) — what comes next and what is deliberately deferred.
-4. [docs/GLOSSARY.md](docs/GLOSSARY.md) — the project's words and who owns each definition. Check it before naming a file, column, badge, or concept (for example, `snapshot` means a frozen state of the whole corpus, not a single article row; `Phase 1`/`Phase 2` are the product phases, while `Phase 0/7A/7C` are legacy labels not used in new text).
-5. Code, schemas, and tests.
+```text
+VISION -> SCOPE -> ROADMAP -> ADR -> Issues -> PR -> code
+GLOSSARY: the vocabulary for every link above
+```
+
+1. [docs/VISION.md](docs/VISION.md) — **why** the project exists (`Phase 1` Russia PoC -> `Phase 2` global verifiable layer).
+2. [docs/SCOPE.md](docs/SCOPE.md) — **what is true today**, measured against the live database snapshot. Coverage counts live here and nowhere else; never invent or estimate counts from memory.
+3. [docs/ROADMAP.md](docs/ROADMAP.md) — the **stages** that come next, and *What We Are NOT Doing Right Now*. A stage with open work links to it through a label filter or an epic issue.
+4. **ADR** (architecture decision record) — **how a design question was settled**: the options considered, the choice, and why. ADRs will live in `docs/adr/` (planned, [issue #118](https://github.com/mikhashev/law7/issues/118)).
+5. [Issues](https://github.com/mikhashev/law7/issues) — **units of work**. A larger goal gets one epic issue that tracks its sub-issues (for example, [issue #120](https://github.com/mikhashev/law7/issues/120) for country adapters).
+6. **Pull request** — one focused change that references the issue it implements (see [Commits and Pull Requests](#commits-and-pull-requests)).
+7. Code, schemas, and tests.
+
+**Vocabulary for every link:** [docs/GLOSSARY.md](docs/GLOSSARY.md) is not a step in the chain but the words used in all of them, with the owner of each definition. Check it before naming a file, column, badge, or concept (for example, `snapshot` means a frozen state of the whole corpus, not a single article row; `Phase 1`/`Phase 2` are the product phases, while `Phase 0/7A/7C` are legacy labels not used in new text).
 
 Two core rules guide reviews:
 - **Refuse honestly rather than returning plausible-looking wrong answers.** When history or data is missing, state what is missing and why.

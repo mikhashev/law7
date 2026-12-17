@@ -2,7 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Authoritative project docs:** Read [docs/SCOPE.md](docs/SCOPE.md) (measured current state — single source of truth for all coverage counts), [docs/ROADMAP.md](docs/ROADMAP.md) (active stages and out-of-scope list), [docs/GLOSSARY.md](docs/GLOSSARY.md) (project vocabulary), [CONTRIBUTING.md](CONTRIBUTING.md) (workflow and conventions), and [scripts/tools/ci/README.md](scripts/tools/ci/README.md) (CI gates and allowlists).
+Instructions shared by every coding agent (the project's reasoning chain, the four CI gates, and the two review rules) live in [AGENTS.md](AGENTS.md) and are imported here:
+
+@AGENTS.md
+
+The rest of this file adds working detail for Claude Code: commands, architecture, and schema notes.
 
 ## Project Overview
 
@@ -24,10 +28,6 @@ npm test               # Run Vitest suite directly
 npm run dev            # Build and start server
 npm start              # Start compiled server
 npx @modelcontextprotocol/inspector node dist/index.js  # Test MCP tools
-
-# CI gates (run these before opening a PR; see scripts/tools/ci/README.md)
-python scripts/tools/ci/check_tsc.py
-python scripts/tools/ci/check_vitest.py
 ```
 
 ### Python (Data Pipeline)
@@ -39,9 +39,7 @@ uv run python scripts/import/import_base_code.py  # Import base legal codes
 uv run black scripts/         # Format Python code (line-length: 100)
 uv run pytest scripts/        # Run pytest directly
 
-# CI gates (bare `uv run ruff check scripts/` fails against the tracked baseline; use the gate scripts)
-uv run --no-sync python scripts/tools/ci/check_ruff.py
-uv run --no-sync python scripts/tools/ci/check_pytest.py
+# Bare `uv run ruff check scripts/` fails against the tracked baseline; use the CI gates in AGENTS.md
 
 # Local documentation check (not run by .github/workflows/ci.yml)
 python scripts/tools/check_glossary.py
@@ -132,12 +130,8 @@ cd docker && docker compose ps && cd ..
 # Test Python environment
 uv run python -c "import scripts.core.db; print('Python OK')"
 
-# Test TypeScript build and CI gates
+# Test TypeScript build (then run the four CI gates listed in AGENTS.md)
 npm run build
-python scripts/tools/ci/check_tsc.py
-python scripts/tools/ci/check_vitest.py
-uv run --no-sync python scripts/tools/ci/check_ruff.py
-uv run --no-sync python scripts/tools/ci/check_pytest.py
 ```
 
 ## Architecture
@@ -253,7 +247,7 @@ Environment variables (see `.env.example` and `docker/.env.example`):
 
 - **TypeScript**: Strict mode enabled; tested with Vitest (`src/test/`)
 - **Python**: Black formatter (line-length 100), Ruff linter; tested with pytest (`scripts/test/`)
-- **CI Gates** (`.github/workflows/ci.yml`): `scripts/tools/ci/` (`check_tsc.py`, `check_vitest.py`, `check_ruff.py`, `check_pytest.py`)
+- **CI Gates** (`.github/workflows/ci.yml`): see [AGENTS.md](AGENTS.md) and [scripts/tools/ci/README.md](scripts/tools/ci/README.md)
 - **Local Doc Check** (manual): `scripts/tools/check_glossary.py`
 - **Commits**: Conventional Commits format (see [CONTRIBUTING.md](CONTRIBUTING.md))
 
