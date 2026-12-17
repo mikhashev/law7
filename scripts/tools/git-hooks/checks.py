@@ -192,6 +192,10 @@ class Finding:
     value: str
 
     def masked(self) -> str:
+        """The finding for a log. A name (denylist entry, user name, quoted person) is
+        not shown at all: even three letters of it can identify a person."""
+        if self.kind in HIDDEN_KINDS:
+            return f"{self.where}: {self.kind}"
         return f"{self.where}: {self.kind} {mask(self.value)}"
 
 
@@ -205,6 +209,12 @@ class Context:
 
 Detector = Callable[[str, Context], Iterable[tuple[str, str]]]
 
+DENYLISTED = "denylist entry"
+HOME = "home path with a user name"
+QUOTED_PERSON = "quoted person"
+# Kinds whose value is a name: reported by kind and place only, never by letters.
+HIDDEN_KINDS = frozenset({DENYLISTED, HOME, QUOTED_PERSON})
+
 
 def mask(value: str) -> str:
     """Enough of a value to find it again, not enough to republish it."""
@@ -214,7 +224,12 @@ def mask(value: str) -> str:
 
 _V4 = r"(\d{1,3}(?:\.\d{1,3}){3})(?!\.?\d)"
 _V6 = r"([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})"
-_KEY = r"[\w-]*(?:ip|ipv4|ipv6|host|hostname|addr|address|server|peer|remote|bind|listen|proxy)"
+# A short `ip` key stands alone or after a separator (HOST_IP, peer-ip): "Tip:" and
+# "Membership:" end in the same letters and are not keys.
+_KEY = (
+    r"(?:(?:[\w-]*[_-])?ip(?:v4|v6)?"
+    r"|[\w-]*(?:host|hostname|addr|address|server|peer|remote|bind|listen|proxy))"
+)
 _ASSIGN = _KEY + r"""["']?\s*[=:]\s*["']?"""
 # A dotted quad is an address only where the line uses it as one. Elsewhere it is a
 # version (Chrome/120.0.0.0), an article number (20.3.1.2) or an OID (2.5.4.3).
@@ -224,7 +239,9 @@ IP_IN_CONTEXT = (
     re.compile(r"@" + _V4),  # user@host
     re.compile(r"(?i)\b" + _ASSIGN + _V4),  # ip=, host:, "server": "..."
     re.compile(r"[A-Za-z][\w+.-]*://(?:[^@/\s]*@)?\[" + _V6 + r"\]"),  # URL host, IPv6
-    re.compile(r"(?i)\b" + _ASSIGN + _V6 + r"(?![\w:])"),  # assignment, IPv6
+    re.compile(r"(?<![\w.])\[" + _V6 + r"\]:\d{1,5}\b"),  # [host]:port, IPv6
+    re.compile(r"@\[?" + _V6 + r"(?![\w:])"),  # user@host, IPv6
+    re.compile(r"(?i)\b" + _ASSIGN + r"\[?" + _V6 + r"(?![\w:])"),  # assignment, IPv6
 )
 DOC_NETS = tuple(
     ipaddress.ip_network(n)
@@ -238,7 +255,9 @@ RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
 RESERVED_TLDS = ("example", "test", "invalid", "localhost", "local")
 
 HOME_PATH = re.compile(
-    r"(?:\b[A-Za-z]:(?:\\\\|[\\/])[Uu]sers(?:\\\\|[\\/])|(?<![\w.~])/home/|(?<![\w.~])/Users/)"
+    r"(?:\b[A-Za-z]:(?:\\\\|[\\/])[Uu]sers(?:\\\\|[\\/])"  # C:\Users\, C:/Users/
+    r"|(?<![\w.~])(?:/(?:mnt|media|cygdrive))?/[A-Za-z]/[Uu][Ss][Ee][Rr][Ss]/"  # /c/, /mnt/c/
+    r"|(?<![\w.~])/home/|(?<![\w.~])/Users/)"
     r"([A-Za-z0-9._-]+)"
 )
 
@@ -282,14 +301,25 @@ def email_allowed(local: str, domain: str, config: Config) -> bool:
     local, domain = local.lower(), domain.lower()
     if f"{local}@{domain}" in config.email_allow or local in config.email_allow_local_parts:
         return True
-    if domain in RESERVED_DOMAINS or domain.rsplit(".", 1)[-1] in RESERVED_TLDS:
+    if domain.rsplit(".", 1)[-1] in RESERVED_TLDS:
+        return True
+    if any(domain == d or domain.endswith("." + d) for d in RESERVED_DOMAINS):
         return True
     return any(domain == d or domain.endswith("." + d) for d in config.email_allow_domains)
 
 
+# `scheme://user:` right before a match: the match is a URL's password and host.
+URL_USER = re.compile(r"[A-Za-z][\w+.-]*://([^\s/@:]*):$")
+
+
 def find_emails(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
     for m in EMAIL.finditer(line):
-        if not email_allowed(m.group(1), m.group(2), ctx.config):
+        if email_allowed(m.group(1), m.group(2), ctx.config):
+            continue
+        user = URL_USER.search(line, 0, m.start())
+        if user:
+            yield "credentials in URL", line[user.start(1) : m.end()]
+        else:
             yield "e-mail address", m.group(0)
 
 
@@ -302,14 +332,14 @@ def find_keys(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
 def find_home_paths(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
     for m in HOME_PATH.finditer(line):
         if m.group(1).lower() not in ctx.config.home_allow_names:
-            yield "home path with a user name", m.group(0)
+            yield HOME, m.group(0)
 
 
 def find_denylisted(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
     folded = line.casefold()
     for term in ctx.denylist.terms:
         if term.casefold() in folded:
-            yield "denylist entry", term
+            yield DENYLISTED, term
 
 
 DETECTORS: tuple[Detector, ...] = (
@@ -378,19 +408,65 @@ def added_lines(diff: str) -> list[tuple[str, int, str]]:
     return out
 
 
+def new_paths(diff: str) -> list[str]:
+    """Paths a unified diff creates: added, copied or renamed files (a name is public too)."""
+    out: list[str] = []
+    header, path, new = "", "", False
+
+    def flush() -> None:
+        if not new:
+            return
+        name = path
+        if not name and header:  # an empty new file has no +++ line
+            rest = header[len("diff --git ") :]
+            name = rest[2 : 2 + (len(rest) - 5) // 2] if len(rest) > 5 else ""
+        if name and name not in out:
+            out.append(name)
+
+    for raw in diff.split("\n"):
+        raw = raw.rstrip("\r")
+        if raw.startswith("diff --git "):
+            flush()
+            header, path, new = raw, "", False
+        elif raw.startswith("new file mode"):
+            new = True
+        elif raw.startswith(("rename to ", "copy to ")):
+            new, path = True, raw.split(" to ", 1)[1]
+        elif raw.startswith("+++ ") and raw[4:] != "/dev/null":
+            path = raw[6:] if raw.startswith("+++ b/") else raw[4:]
+    flush()
+    return out
+
+
 def scan_diff(diff: str, ctx: Context, detectors: Sequence[Detector] = DETECTORS) -> list[Finding]:
-    """Findings in the lines a unified diff adds, skipped files left out."""
+    """Findings in the paths a unified diff creates and in the lines it adds, skipped
+    files left out."""
+    paths = (
+        (f"{path} (file name)", path)
+        for path in new_paths(diff)
+        if not is_skipped(path, ctx.config)
+    )
     lines = (
         (f"{path}:{number}", text)
         for path, number, text in added_lines(diff)
         if path != "/dev/null" and not is_skipped(path, ctx.config)
     )
-    return scan_lines(lines, ctx, detectors)
+    return scan_lines(paths, ctx, detectors) + scan_lines(lines, ctx, detectors)
 
 
 def staged_diff() -> str:
     """The lines the next commit adds, as `git diff --cached -U0` prints them."""
-    found = _git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"])
+    found = _git(
+        [
+            "diff",
+            "--cached",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+        ]
+    )
     if found.returncode != 0:
         raise SetupError(f"git diff --cached failed: {found.stderr.strip()}")
     return found.stdout
@@ -401,13 +477,13 @@ def staged_diff() -> str:
 SCISSORS = "# ------------------------ >8 ------------------------"
 TEMPLATE_LINES = 3
 
-CYRILLIC = re.compile(r"[Ѐ-ԯᲀ-᲏ⷠ-ⷿꙀ-ꚟ]")
+CYRILLIC = re.compile(r"[\u0400-\u052f\u1c80-\u1c8f\u2de0-\u2dff\ua640-\ua69f]")
 # `#N` where GitHub would link it: not inside a word, an entity (`&#38;`) or a URL.
 BARE_REF = re.compile(r"(?<![\w&/#])#(\d+)\b")
 # Words that make the `#N` right after them a named reference; a list continues one.
 NAMED_REF = re.compile(
     r"(?i)\b(?:issues?|PRs?|pull\s+requests?|fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)"
-    r":?\s+(?:#\d+\s*(?:,|and|&|or)\s*)*$"
+    r":?\s+(?:#\d+\s*(?:,\s*(?:and|&|or)|,|and|&|or)\s*)*$"
 )
 SQUASH_SUFFIX = re.compile(r"\(#\d+\)\"?\s*$")
 HEADER = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()\s][^()]*)\))?!?: \S")
@@ -439,7 +515,7 @@ def stored_message(message: str) -> str:
     TEMPLATE_LINES `#` lines (git's own template) is dropped. Any other `#` line is
     checked, since letting one through could publish it.
     """
-    message = message.split("\n" + SCISSORS)[0]
+    message = re.split(r"(?m)^" + re.escape(SCISSORS), message)[0]
     lines = message.splitlines()
     start = len(lines)
     while start > 0 and (lines[start - 1].startswith("#") or not lines[start - 1].strip()):
@@ -493,12 +569,18 @@ def body_lines(message: str) -> int:
 
 
 def quoted_persons(message: str, names: Iterable[str]) -> list[str]:
-    """Lines shaped like a transcribed chat line: a known name, then a quotation."""
+    """Lines shaped like a transcribed chat line: a known name (in any case, also as a
+    list item), then a quotation. Reported by line only: the name is not printed."""
     found: list[str] = []
     for name in names:
-        rx = re.compile(r"^\s*" + re.escape(name) + r"\b[^\n]{0,40}?[\"«“„]", re.MULTILINE)
+        rx = re.compile(
+            r"^[ \t]*(?:[-*][ \t]+)?" + re.escape(name) + r"\b[^\n]{0,40}?[\"«“„]",
+            re.MULTILINE | re.IGNORECASE,
+        )
         for m in rx.finditer(message):
-            found.append(f"line {message[: m.start()].count(chr(10)) + 1}: {mask(name)}")
+            line = f"line {message[: m.start()].count(chr(10)) + 1}"
+            if line not in found:
+                found.append(line)
     return found
 
 
@@ -545,8 +627,14 @@ def check_message(
         )
     names = ctx.denylist.persons + ctx.denylist.terms
     report.warnings += [
-        f"{w}: a name beside a quotation; attribute the decision, do not transcribe the chat"
+        f"{w}: {QUOTED_PERSON}; attribute the decision, do not transcribe the chat"
         for w in quoted_persons(text, names)
+    ]
+    report.warnings += [
+        f"line {n}: starts with #, and git drops such a line whenever the message passes"
+        " through an editor (rebase, amend); reflow it"
+        for n, line in enumerate(lines[1:], start=2)
+        if line.startswith("#")
     ]
     return report
 

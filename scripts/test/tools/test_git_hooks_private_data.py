@@ -61,6 +61,10 @@ REFUSED = [
     ("public IP address", "ssh deploy" + AT + PUBLIC_V4),
     ("public IP address", "http://[" + PUBLIC_V6 + "]:8080/"),
     ("public IP address", "peer = " + PUBLIC_V6),
+    ("public IP address", "[" + PUBLIC_V6 + "]:8080"),
+    ("public IP address", "ssh deploy" + AT + PUBLIC_V6),
+    ("public IP address", "peer = [" + PUBLIC_V6 + "]:8080"),
+    ("credentials in URL", "postgres://law:s3cret" + AT + "db.mail.ru:5432/x"),
     ("e-mail address", "write to jane.roe" + AT + "mail.ru"),
     ("GitHub token", "token ghp_" + "a1B2" * 9),
     ("GitHub token", "github_pat_" + "x9Y8" * 10),
@@ -76,6 +80,9 @@ REFUSED = [
     ("home path with a user name", '"C:' + BS * 2 + "Users" + BS * 2 + 'janeroe"'),
     ("home path with a user name", "cd /home/" + "janeroe/src"),
     ("home path with a user name", "open /Users/" + "janeroe/Desktop"),
+    ("home path with a user name", "cd /c/Users/" + "janeroe/law7"),
+    ("home path with a user name", "cd /mnt/c/Users/" + "janeroe/law7"),
+    ("home path with a user name", "cd /cygdrive/c/users/" + "janeroe/law7"),
 ]
 
 
@@ -112,6 +119,11 @@ PASSES = [
     # Placeholder home paths.
     "C:" + BS + "Users" + BS + "<user>" + BS + "AppData and /home/runner/work and ~/law7",
     "https://example.org/home/news and /users/{id}",
+    "https://example.org/c/Users/" + "janeroe and C:" + BS + "Users" + BS + "Public",
+    # Words that end in "ip" are not keys.
+    "Tip: " + quad(20, 3, 1, 2) + " and Membership: " + quad(2, 5, 4, 3),
+    # Reserved domains, subdomains included.
+    "mail ops" + AT + "lists.example.org",
 ]
 
 
@@ -152,6 +164,27 @@ def test_only_added_lines_are_read_and_each_is_named_by_its_line():
     assert checks.scan_diff(diff, ctx()) == []
 
 
+def test_a_password_in_a_url_is_not_reported_as_an_e_mail_address():
+    found = kinds("DATABASE_URL=postgres://law:s3cret" + AT + "db.mail.ru/x")
+    assert found == ["credentials in URL"]
+
+
+@pytest.mark.parametrize(
+    "line,deny",
+    [
+        ("see the Sidecar Project notes", "sidecar project"),
+        ("cd C:" + BS + "Users" + BS + "janeroe" + BS + "law7", ""),
+        ("cd /mnt/c/Users/" + "janeroe/law7", ""),
+    ],
+)
+def test_a_name_is_reported_without_any_of_its_letters(line, deny):
+    found = checks.scan_lines([("a.md:3", line)], ctx(deny))
+    assert len(found) == 1
+    said = found[0].masked()
+    assert said == f"a.md:3: {found[0].kind}"
+    assert "***" not in said and "jan" not in said.lower() and "sid" not in said.lower()
+
+
 def test_a_finding_is_reported_with_file_line_and_a_masked_value():
     address = "jane.roe" + AT + "mail.ru"
     found = checks.scan_diff(diff_of("docs/a.md", "ok", "mail " + address, start=7), ctx())
@@ -177,6 +210,38 @@ def test_other_fixtures_are_still_checked():
 def test_a_clean_diff_passes():
     diff = diff_of("src/x.ts", "const port = 5433;", "// Статья 20.3.1.2 КоАП РФ")
     assert checks.scan_diff(diff, ctx()) == []
+
+
+def new_file(path, *lines):
+    body = "".join("+" + line + "\n" for line in lines)
+    hunk = f"@@ -0,0 +1,{len(lines)} @@\n{body}" if lines else ""
+    plus = f"--- /dev/null\n+++ b/{path}\n" if lines else ""
+    return (
+        f"diff --git a/{path} b/{path}\nnew file mode 100644\nindex 0000000..1111111\n{plus}{hunk}"
+    )
+
+
+def test_the_name_of_an_added_file_is_checked():
+    found = checks.scan_diff(new_file("docs/sidecar-notes.md", "plain"), ctx("sidecar"))
+    assert [(f.where, f.kind) for f in found] == [
+        ("docs/sidecar-notes.md (file name)", "denylist entry")
+    ]
+    empty = checks.scan_diff(new_file("docs/sidecar.md"), ctx("sidecar"))
+    assert [f.where for f in empty] == ["docs/sidecar.md (file name)"]
+
+
+def test_the_name_of_a_renamed_file_is_checked_and_an_old_name_is_not():
+    renamed = (
+        "diff --git a/docs/notes.md b/docs/sidecar.md\nsimilarity index 100%\n"
+        "rename from docs/notes.md\nrename to docs/sidecar.md\n"
+    )
+    assert [f.where for f in checks.scan_diff(renamed, ctx("sidecar"))] == [
+        "docs/sidecar.md (file name)"
+    ]
+    modified = diff_of("docs/sidecar.md", "plain")
+    assert checks.scan_diff(modified, ctx("sidecar")) == []
+    skipped = new_file("scripts/test/fixtures/official/sidecar.html", "plain")
+    assert checks.scan_diff(skipped, ctx("sidecar")) == []
 
 
 def test_a_deleted_file_adds_nothing():
@@ -320,6 +385,7 @@ def test_the_tracked_tree_passes_as_if_added_today():
         file = REPO_ROOT / path
         if not file.is_file() or checks.is_skipped(path, CONFIG):
             continue
+        found += checks.scan_lines([(f"{path} (file name)", path)], ctx())
         data = file.read_bytes()
         if b"\0" in data[:8000]:
             continue

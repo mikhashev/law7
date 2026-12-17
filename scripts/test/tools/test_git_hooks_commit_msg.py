@@ -96,6 +96,8 @@ def test_a_bare_reference_is_refused(message):
         "fix: crash\n\nRefs " + H + "123\n",
         "fix: crash\n\nSee issues " + H + "7 and PRs " + H + "8.\n",
         "fix: crash\n\nFixes " + H + "1, " + H + "2 and " + H + "3.\n",
+        "fix: crash\n\nFixes " + H + "1, " + H + "2, and " + H + "3.\n",
+        "fix: crash\n\nCloses " + H + "1, " + H + "2, or " + H + "3.\n",
         "fix: C" + H + " 7, &" + H + "38; and https://x.org/a" + H + "12\n",
         "Merge pull request " + H + "12 from someone/branch\n",
     ],
@@ -204,7 +206,29 @@ def test_a_quoted_person_from_the_denylist_warns():
     message = 'fix(x): y\n\nJane, reading the gate: "why is this a poem?"\n'
     report = check(message, deny="person: Jane")
     assert report.refusals == [] and len(report.warnings) == 1
+    assert report.warnings[0].startswith("line 3: quoted person")
+    assert "Jan" not in report.warnings[0]
     assert check(message).warnings == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'jane, reading the gate: "why?"',
+        "JANE said «enough»",
+        '- Jane: "one control is enough"',
+        "* Jane wrote “ship it”",
+    ],
+)
+def test_a_quoted_person_warns_in_any_case_and_in_a_list(line):
+    report = check("fix(x): y\n\n" + line + "\n", deny="person: Jane")
+    assert report.refusals == [] and len(report.warnings) == 1
+
+
+def test_a_body_line_starting_with_a_hash_warns_because_an_editor_drops_it():
+    report = check("fix: x\n\nIt refuses a bare\n" + H + "N that names nothing.\n")
+    assert report.refusals == []
+    assert len(report.warnings) == 1 and report.warnings[0].startswith("line 4:")
     attribution = "fix(x): y\n\nJane's call: one control here is enough.\n"
     assert check(attribution, deny="person: Jane").warnings == []
 
