@@ -8,6 +8,18 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ## [Unreleased]
 
+### Changed
+
+- The base-code import (`scripts/import/import_base_code.py`) settles an article number from official data only: the page it imports, the neighbouring articles and `scripts/import/verified_article_numbers.json`. A whole number that its neighbours contradict and that data cannot settle is kept as the official page prints it and logged as `Ambiguous article number`; before, the import could store the number a commercial copy of the code listed instead. Articles already stored change only when a code is re-imported ([#176](https://github.com/mikhashev/law7/issues/176)).
+
+### Removed
+
+- The import's requests to the ConsultantPlus website, a commercial copy of the codes: the article-number step that asked it, the `--verify-consultant` option and the standalone scraper `scripts/import/scrape_consultant_structure.py`. Nothing writes the table `article_number_reference` any more; a database that has it keeps it ([#176](https://github.com/mikhashev/law7/issues/176)).
+
+### Development
+
+- The rule *Official sources only* covers every country and says what a test may cite (AGENTS.md, CONTRIBUTING.md, the country proposal template); the commit hook and the CI Hygiene job refuse an added line that names a commercial source host listed in `scripts/tools/git-hooks/config.toml` ([#176](https://github.com/mikhashev/law7/issues/176)).
+
 ## [0.1.2] - 2026-12-17
 
 Tagged for the HTTP transport security fix under *Security*; it also carries everything merged since 0.1.1. The data is still the 2026-02-11 public backup.

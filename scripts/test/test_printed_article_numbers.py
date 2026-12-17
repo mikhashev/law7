@@ -68,42 +68,31 @@ def parse_single_integer_article(code, number):
     ("ZhK_RF", "171"),
     ("ZK_RF", "107"),
     ("LK_RF", "123"),
+    # Both the whole number and the inserted one (9.1, 10.1, 12.1, 12.2) are real
+    # articles; a page that prints only the whole one keeps it.
+    ("ZK_RF", "91"),
+    ("ZK_RF", "101"),
+    ("LK_RF", "121"),
+    ("LK_RF", "122"),
 ])
-def test_import_preserves_integer_headings_without_neighbours_or_reference(monkeypatch, code, number):
-    monkeypatch.setitem(module._consultant_articles_cache, code, set())
+def test_import_preserves_integer_headings_without_neighbours(code, number):
     rows = parse_single_integer_article(code, number)
     assert [row["article_number"] for row in rows] == [number]
     assert rows[0]["article_title"].startswith(f"Статья {number}. ")
 
 
-@pytest.mark.parametrize("code,number,inserted", [
-    ("ZK_RF", "91", "9.1"),
-    ("ZK_RF", "101", "10.1"),
-    ("LK_RF", "121", "12.1"),
-    ("LK_RF", "122", "12.2"),
-])
-def test_ambiguous_reference_preserves_a_printed_integer(monkeypatch, code, number, inserted):
-    # Both entries exist in the code's contents. The page contains only the whole article.
-    monkeypatch.setitem(module._consultant_articles_cache, code, {number, inserted})
-    rows = parse_single_integer_article(code, number)
-    assert [row["article_number"] for row in rows] == [number]
-
-
 @pytest.mark.parametrize("previous,following", [("168", "170"), ("168.9.1", "169.1")])
 def test_ordered_integer_survives_a_stale_range(monkeypatch, previous, following):
     monkeypatch.setitem(module.KNOWN_ARTICLE_RANGES, "ZhK_RF", (1, 165))
-    monkeypatch.setitem(module._consultant_articles_cache, "ZhK_RF", {"16.9"})
     for check in (module.try_range_correction, module.validate_and_correct_article_number):
         assert check("169", "ZhK_RF", previous, following) == ("169", [])
 
 
-def test_out_of_order_flattened_integer_can_still_be_corrected(monkeypatch):
-    monkeypatch.setitem(module._consultant_articles_cache, "ZK_RF", set())
+def test_out_of_order_flattened_integer_can_still_be_corrected():
     corrected, _ = module.validate_and_correct_article_number("1061", "ZK_RF", "106", "107")
     assert corrected == "106.1"
 
 
-def test_neighbours_disambiguate_two_real_numbers(monkeypatch):
-    monkeypatch.setitem(module._consultant_articles_cache, "ZK_RF", {"91", "9.1"})
+def test_neighbours_disambiguate_two_real_numbers():
     corrected, _ = module.validate_and_correct_article_number("91", "ZK_RF", "9", "10")
     assert corrected == "9.1"

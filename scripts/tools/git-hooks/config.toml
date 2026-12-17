@@ -57,6 +57,32 @@ refuse_oids = { "1.2.643.100.3" = "SNILS attribute", "1.2.643.3.131.1.1" = "INN 
 refuse = ["*.sig", "*.p7s", "*.p7m", "*.cer", "*.crt", "*.der", "*.pem", "*.pfx", "*.p12", "*.key", "*.jks"]
 allow = ["scripts/test/fixtures/synthetic/*"]
 
+[sources]
+# Hosts of commercial or aggregator copies of legal texts. For every jurisdiction, legal
+# data and whatever decides how it is stored come only from official publications, never
+# from such a copy; a test cites the public authority's own URL (AGENTS.md, "Official
+# sources only"; CONTRIBUTING.md, "Official Sources"). A diff is refused when a line it
+# adds names one of these hosts. A host covers its subdomains (www., base., docs.);
+# compared case-insensitively as a whole host name, so a longer name that only contains
+# it (a prefix glued on, a further label after it) is another host.
+refuse_hosts = [
+    "consultant.ru", "garant.ru", "kodeks.ru", "cntd.ru", "pravo.ru",
+    # Commercial resellers of court data, once suggested in a court scraper's docstring.
+    "parser-api.com", "api-assist.com", "api-parser.ru",
+]
+# Files whose added lines are checked (fnmatch globs against the repository path; "*"
+# crosses directories): every file, tests included. [paths] skip applies here too.
+check = ["*"]
+# Files that explain the rule or record its history, and may name the hosts.
+allow = [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "docs/GLOSSARY.md",
+    "docs/RESEARCH_SIMILAR_PROJECTS.md",
+    "docs/archive/*",
+    "scripts/tools/git-hooks/config.toml",
+]
+
 [denylist]
 # Terms no pattern can know (people, places, unrelated local projects), one per
 # line, "#" starts a comment, matched case-insensitively as a substring. A line

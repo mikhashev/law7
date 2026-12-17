@@ -46,39 +46,6 @@ logger = logging.getLogger(__name__)
 # Singleton instance of the article parser for use throughout the module
 _article_parser = ArticleNumberParser()
 
-# Module-level cache for consultant.ru article numbers
-# Key: code_id, Value: set of article numbers
-_consultant_articles_cache: Dict[str, set[str]] = {}
-
-# Consultant.ru document IDs for verification
-# Used to cross-verify article numbers after import from official sources
-CONSULTANT_DOC_IDS = {
-    'KONST_RF': 'cons_doc_LAW_28399',  # Constitution
-    'GK_RF': 'cons_doc_LAW_5142',     # Civil Code Part 1
-    'GK_RF_2': 'cons_doc_LAW_9027',    # Civil Code Part 2
-    'GK_RF_3': 'cons_doc_LAW_34154',    # Civil Code Part 3
-    'GK_RF_4': 'cons_doc_LAW_64629',    # Civil Code Part 4
-    'UK_RF': 'cons_doc_LAW_10699',      # Criminal Code
-    'TK_RF': 'cons_doc_LAW_34683',      # Labor Code
-    'NK_RF': 'cons_doc_LAW_19671',      # Tax Code Part 1
-    'NK_RF_2': 'cons_doc_LAW_28165',    # Tax Code Part 2
-    'KoAP_RF': 'cons_doc_LAW_34661',    # Administrative Code
-    'SK_RF': 'cons_doc_LAW_8982',      # Family Code
-    'ZhK_RF': 'cons_doc_LAW_51057',     # Housing Code
-    'ZK_RF': 'cons_doc_LAW_33773',      # Land Code
-    'APK_RF': 'cons_doc_LAW_37800',     # Arbitration Procedure Code
-    'GPK_RF': 'cons_doc_LAW_39570',     # Civil Procedure Code
-    'UPK_RF': 'cons_doc_LAW_34481',     # Criminal Procedure Code
-    'BK_RF': 'cons_doc_LAW_19702',      # Budget Code
-    'GRK_RF': 'cons_doc_LAW_51040',     # Urban Planning Code
-    'UIK_RF': 'cons_doc_LAW_12940',     # Criminal Executive Code
-    'VZK_RF': 'cons_doc_LAW_13744',     # Air Code
-    'VDK_RF': 'cons_doc_LAW_60683',     # Water Code
-    'LK_RF': 'cons_doc_LAW_64299',      # Forest Code
-    'KAS_RF': 'cons_doc_LAW_176147',     # Administrative Procedure Code
-}
-
-
 # Code metadata for import
 # Priority: kremlin (official) -> pravo (official) -> government (official)
 CODE_METADATA = {
@@ -796,101 +763,16 @@ def _integer_fits_between(number: int, previous: Optional[str], following: Optio
     return int(before[1]) < number and (number < upper or (number == upper and bool(after[2])))
 
 
-def try_consultant_reference_correction(
-    article_number: str,
-    code_id: str,
-    consultant_articles: Optional[set[str]] = None,
-    prev_article: Optional[str] = None,
-    next_article: Optional[str] = None
-) -> tuple[Optional[str], List[str]]:
-    """
-    Attempt to correct article number using consultant.ru reference.
-
-    Uses consultant.ru's authoritative article numbers to disambiguate conversions.
-    For example, "1051" could be "105.1" or "10.51" - we check which one
-    exists in consultant.ru and use that.
-
-    CRITICAL: If the original article_number fits in the sequence (between prev and next),
-    it is considered correct and no correction is applied. This prevents false positives
-    like "231" being corrected to "23.1" when "231" is the correct article in context.
-
-    Args:
-        article_number: Raw article number from HTML (e.g., "1051")
-        code_id: Code identifier (e.g., 'BK_RF')
-        consultant_articles: Set of valid article numbers from consultant.ru
-                            (will be fetched from cache if not provided)
-        prev_article: Previous article number (for sequence validation)
-        next_article: Next article number (for sequence validation)
-
-    Returns:
-        Tuple of (corrected_number or None, warnings)
-        Returns (None, []) if consultant_articles is not available or no match found
-    """
-    warnings: List[str] = []
-
-    # Skip if article already has dots (already formatted)
-    if '.' in article_number:
-        return None, warnings
-
-    # Skip if article is not a pure number
-    if not article_number.isdigit():
-        return None, warnings
-
-    if _integer_fits_between(int(article_number), prev_article, next_article):
-        return None, warnings
-
-    # Fetch consultant articles if not provided
-    if consultant_articles is None:
-        # Check module-level cache first
-        if code_id in _consultant_articles_cache:
-            consultant_articles = _consultant_articles_cache[code_id]
-        else:
-            if code_id not in CONSULTANT_DOC_IDS:
-                return None, warnings
-            doc_id = CONSULTANT_DOC_IDS[code_id]
-            fetched_articles = scrape_article_numbers_from_consultant(doc_id)
-            # ALWAYS cache, even if empty (prevents retry loop on failed scrapes)
-            consultant_articles = set(fetched_articles) if fetched_articles else set()
-            _consultant_articles_cache[code_id] = consultant_articles
-            if not fetched_articles:
-                logger.warning(f"No articles found for {code_id}, caching empty result to prevent retry loop")
-                return None, warnings
-            logger.info(f"Cached {len(consultant_articles)} consultant articles for {code_id}")
-
-    # The contents can list both 121 and 12.1. An exact match supports the printed
-    # number when the preceding context check could not identify a missing dot.
-    if article_number in consultant_articles:
-        return article_number, warnings
-
-    # Generate all possible dot-notation candidates
-    candidates = _generate_dot_candidates(article_number)
-
-    # Check which candidates exist in consultant.ru
-    matching_candidates = []
-    for candidate in candidates:
-        if candidate in consultant_articles:
-            matching_candidates.append(candidate)
-
-    # If exactly one match, use it
-    if len(matching_candidates) == 1:
-        corrected = matching_candidates[0]
-        warnings.append(
-            f"Consultant-corrected: '{article_number}' -> '{corrected}' "
-            f"(found in consultant.ru)"
-        )
-        return corrected, warnings
-
-    # When only dotted candidates match, retain the most specific insertion.
-    if len(matching_candidates) > 1:
-        corrected = max(matching_candidates, key=lambda candidate: candidate.count('.'))
-        warnings.append(
-            f"Consultant-corrected: '{article_number}' -> '{corrected}' "
-            f"(multiple matches, chose {len(matching_candidates)} options)"
-        )
-        return corrected, warnings
-
-    # No match found in consultant.ru
-    return None, warnings
+def _whole_number_out_of_sequence(
+    number: str, previous: Optional[str], following: Optional[str]
+) -> bool:
+    """A whole number that both known neighbours place out of order."""
+    pattern = r"\d+(?:[.-]\d+)*"
+    if not number.isdigit() or not previous or not following:
+        return False
+    if not re.fullmatch(pattern, previous) or not re.fullmatch(pattern, following):
+        return False
+    return not _integer_fits_between(int(number), previous, following)
 
 
 def try_range_correction(
@@ -1098,6 +980,8 @@ def validate_and_correct_article_number(
 
     Context-based is more accurate for detecting issues like "1201" between "120" and "121".
     Range-based handles edge cases where context isn't available.
+    A whole number these steps keep although its neighbours contradict it stays as printed
+    and gets an "Ambiguous article number" warning: no outside list settles it.
 
     Args:
         article_number: Raw article number from HTML
@@ -1179,24 +1063,27 @@ def validate_and_correct_article_number(
         elif corrected == article_number:
             # Context correction returned unchanged with no warnings
             # This could mean either: (a) it's valid, or (b) context was inconclusive
-            # Fall through to consultant reference correction
-            pass  # Continue to consultant reference correction
+            # Fall through to range correction
+            pass  # Continue to range correction
 
-    # Step 3.5: Try consultant.ru reference correction (most accurate for ambiguous cases)
-    # Uses consultant.ru's authoritative article numbers to disambiguate
-    corrected, consultant_warnings = try_consultant_reference_correction(
-        article_number, code_id, None, prev_article, next_article
-    )
-    if consultant_warnings:
-        warnings.extend(consultant_warnings)
-    if corrected:
-        # Consultant reference found a match
-        return corrected, warnings
-    # If consultant correction returns None, fall through to range correction
+    # No outside list settles a number (issue #176): only the act's own page, its
+    # neighbours and verified_article_numbers.json do.
 
     # Step 4: Fall back to range-based correction (with context if available)
     corrected, range_warnings = try_range_correction(article_number, code_id, prev_article, next_article)
     warnings.extend(range_warnings)
+
+    # Step 5: a whole number kept as printed that its neighbours contradict is reported.
+    if (
+        not range_warnings
+        and corrected == article_number
+        and _whole_number_out_of_sequence(article_number, prev_article, next_article)
+    ):
+        warnings.append(
+            f"Ambiguous article number '{article_number}' for {code_id}: kept as the "
+            f"official page prints it, though it does not fit between {prev_article} and "
+            f"{next_article}"
+        )
 
     return corrected, warnings
 
@@ -2835,432 +2722,6 @@ class BaseCodeImporter:
         self.close()
 
 
-# Consultant.ru verification functions
-
-
-def _is_valid_article_number(article_num: str) -> bool:
-    """
-    Validate if a scraped number is a valid article number.
-
-    Filters out false positives like years (1875, 2026) or random numbers.
-
-    Args:
-        article_num: Article number to validate
-
-    Returns:
-        True if valid article number, False otherwise
-    """
-    # Must be non-empty
-    if not article_num:
-        return False
-
-    # Check each part of the article number
-    parts = article_num.split('.')
-    for i, part in enumerate(parts):
-        # Must be a valid number
-        if not part.isdigit():
-            return False
-
-        num = int(part)
-
-        # Filter out obvious false positives:
-        # Note: Numeric filters (> 500, 1000-2999) removed because:
-        # - GK_RF_4 articles start at 1225
-        # - GK_RF_3 and GK_RF_2 have articles > 500
-        # The link-based scraping with "Статья" prefix provides sufficient signal
-        # Sub-article parts (parts after the first) shouldn't be > 100
-        if i > 0 and num > 99:  # Only check sub-article parts, not main article number
-            return False
-
-    return True
-
-
-def scrape_article_numbers_from_consultant(doc_id: str) -> List[str]:
-    """
-    Scrape all article numbers from a consultant.ru document page.
-
-    Args:
-        doc_id: Consultant.ru document ID (e.g., 'cons_doc_LAW_34661')
-
-    Returns:
-        List of article numbers found in the document
-    """
-    url = f"https://www.consultant.ru/document/{doc_id}/"
-    article_numbers = []
-
-    try:
-        logger.info(f"Fetching article structure from {url}")
-        response = requests.get(url, timeout=30)
-        response.raise_for_status()
-        response.encoding = 'utf-8'
-
-        soup = BeautifulSoup(response.text, 'html.parser')
-
-        # Find all article links in the document
-        for link in soup.find_all('a', href=True):
-            href = link['href']
-            link_text = link.get_text()
-
-            # Skip chapter links (Глава) - we only want articles (Статья)
-            if 'Глава' in link_text:
-                continue
-
-            # Match article pattern: e.g., "Статья 1.3.1" or just "1.3.1"
-            # But only if it's actually an article link (contains "Статья")
-            if 'Статья' in link_text:
-                match = re.search(r'(?:Статья\s+)?(\d+(?:[\.\-]\d+)*)(?:\.|$)', link_text)
-                if match:
-                    article_num = match.group(1)
-                    if article_num not in article_numbers and is_valid_article_number_format(article_num):
-                        article_numbers.append(article_num)
-
-        # Alternative: scrape from document text
-        pattern = r'Статья\s+(\d+(?:[\.\-]\d+)*)(?:\.|\s|$)'
-        for match in re.finditer(pattern, response.text):
-            article_num = match.group(1)
-            if article_num not in article_numbers and is_valid_article_number_format(article_num):
-                article_numbers.append(article_num)
-
-        # Sort using ArticleNumberParser for proper handling of hyphenated formats
-        article_numbers.sort(key=lambda x: _article_parser.parse(x))
-        logger.info(f"Found {len(article_numbers)} articles in consultant.ru structure")
-
-    except Exception as e:
-        logger.error(f"Failed to scrape article numbers from {url}: {e}")
-
-    return article_numbers
-
-
-def fetch_missing_article_titles(code_id: str, missing_articles: List[str]) -> Dict[str, str]:
-    """
-    Fetch article titles from consultant.ru for missing articles.
-
-    Args:
-        code_id: Code identifier (e.g., 'LK_RF')
-        missing_articles: List of article numbers to fetch titles for
-
-    Returns:
-        Dictionary mapping article_number -> title
-    """
-    if code_id not in CONSULTANT_DOC_IDS:
-        logger.warning(f"Code {code_id} not in CONSULTANT_DOC_IDS, cannot fetch titles")
-        return {}
-
-    doc_id = CONSULTANT_DOC_IDS[code_id]
-    url = f"https://www.consultant.ru/document/{doc_id}/"
-    titles: Dict[str, str] = {}
-
-    try:
-        logger.info(f"Fetching titles for {len(missing_articles)} missing articles from {url}")
-        response = requests.get(url, timeout=30)
-        response.raise_for_status()
-        response.encoding = 'utf-8'
-
-        soup = BeautifulSoup(response.text, 'html.parser')
-
-        # Find all article links and extract titles
-        for link in soup.find_all('a', href=True):
-            link_text = link.get_text()
-            # Match "Статья X.Y" or "Статья X" pattern
-            match = re.search(r'Статья\s+([\d.]+)\.?\s+(.+?)(?:\s*$|\s*\(ред)', link_text)
-            if match:
-                article_num = match.group(1)
-                # Normalize article number (remove trailing dots)
-                article_num = article_num.rstrip('.')
-                if article_num in missing_articles:
-                    title = match.group(2).strip()
-                    # Clean up title (remove parenthetical notes, etc.)
-                    title = re.sub(r'\s*\(.*?\)', '', title).strip()
-                    titles[article_num] = title
-                    logger.debug(f"Found title for article {article_num}: {title}")
-
-        logger.info(f"Fetched {len(titles)} titles for missing articles")
-
-    except Exception as e:
-        logger.error(f"Failed to fetch article titles from {url}: {e}")
-
-    return titles
-
-
-def import_consultant_reference(code_id: str, article_numbers: List[str]) -> Dict[str, any]:
-    """
-    Import consultant.ru article number reference to database.
-
-    Creates mappings from our format (official sources) to consultant.ru format.
-    Also saves consultant articles that are missing from our database.
-
-    Args:
-        code_id: Code identifier
-        article_numbers: List of article numbers from consultant.ru
-
-    Returns:
-        Dictionary with import results (matched_count, missing_count, missing_articles)
-    """
-    result = {
-        "matched_count": 0,
-        "missing_count": 0,
-        "missing_articles": [],
-    }
-
-    try:
-        with get_db_connection() as conn:
-            # Ensure reference table exists with NULL support for missing articles
-            create_table_query = text(
-                """
-                CREATE TABLE IF NOT EXISTS article_number_reference (
-                    id SERIAL PRIMARY KEY,
-                    code_id VARCHAR(50) NOT NULL,
-                    article_number_source VARCHAR(50),  -- NULL for missing articles
-                    article_number_consultant VARCHAR(50) NOT NULL,
-                    is_verified BOOLEAN DEFAULT FALSE,
-                    verification_notes TEXT,
-                    created_at TIMESTAMP DEFAULT now()
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_article_number_reference_code_id
-                ON article_number_reference(code_id);
-
-                CREATE INDEX IF NOT EXISTS idx_article_number_reference_consultant
-                ON article_number_reference(code_id, article_number_consultant);
-
-                -- Unique constraint for matched articles (article_number_source IS NOT NULL)
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_article_number_reference_matched_unique
-                ON article_number_reference(code_id, article_number_source, article_number_consultant)
-                WHERE article_number_source IS NOT NULL;
-
-                -- Unique constraint for missing articles (article_number_source IS NULL)
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_article_number_reference_missing_unique
-                ON article_number_reference(code_id, article_number_consultant)
-                WHERE article_number_source IS NULL;
-                """
-            )
-            conn.execute(create_table_query)
-
-            # Get existing articles for matching
-            our_articles_query = text(
-                """
-                SELECT article_number, article_title, text_hash
-                FROM code_article_versions
-                WHERE code_id = :code_id
-                """
-            )
-            result_db = conn.execute(our_articles_query, {"code_id": code_id})
-            our_articles = {row[0]: (row[1], row[2]) for row in result_db}
-            logger.info(f"Found {len(our_articles)} existing articles for {code_id}")
-
-            # Track matched and missing consultant articles
-            matched_params = []
-            missing_params = []
-            matched_consultant_articles = set()
-
-            for consultant_article in article_numbers:
-                # Try to find matching article by similar number pattern
-                possible_source_formats = []
-                if consultant_article.count('.') >= 2:
-                    # "1.3.1" -> look for "1.31"
-                    parts = consultant_article.split('.')
-                    if len(parts) == 3 and len(parts[1]) == 1:
-                        possible_source_formats.append(f"{parts[0]}.{parts[1]}{parts[2]}")
-                elif consultant_article.count('.') == 1:
-                    # Direct match for dotted articles (e.g., "5.1", "12.3")
-                    possible_source_formats.append(consultant_article)
-                else:
-                    # Simple numbered article (no dot) - direct match (e.g., "1", "2", "10")
-                    possible_source_formats.append(consultant_article)
-
-                # Find matching article in our database
-                found = False
-                for source_format in possible_source_formats:
-                    if source_format in our_articles:
-                        title, text_hash = our_articles[source_format]
-                        matched_params.append({
-                            "code_id": code_id,
-                            "article_number_source": source_format,
-                            "article_number_consultant": consultant_article,
-                            "is_verified": True,
-                            "verification_notes": f"Auto-matched: {source_format} -> {consultant_article}",
-                        })
-                        matched_consultant_articles.add(consultant_article)
-                        logger.debug(f"Matched: {source_format} -> {consultant_article}")
-                        found = True
-                        break
-
-                # If not found in our DB, add to missing list
-                if not found and consultant_article not in matched_consultant_articles:
-                    missing_params.append({
-                        "code_id": code_id,
-                        "article_number_source": None,  # NULL indicates missing
-                        "article_number_consultant": consultant_article,
-                        "is_verified": False,
-                        "verification_notes": "",  # Will be filled after fetching titles
-                    })
-                    result["missing_articles"].append(consultant_article)
-                    logger.debug(f"Missing article in our DB: {consultant_article}")
-
-            # Fetch titles for missing articles from consultant.ru
-            missing_articles_only = [p["article_number_consultant"] for p in missing_params]
-            missing_titles = {}
-            if missing_articles_only:
-                missing_titles = fetch_missing_article_titles(code_id, missing_articles_only)
-                result["missing_with_titles"] = missing_titles
-
-            # Update missing params with titles and check for existing entries
-            final_missing_params = []
-            for params in missing_params:
-                consultant_article = params["article_number_consultant"]
-
-                # Check if this consultant article is already in reference table as missing
-                existing_missing = conn.execute(
-                    text("""
-                        SELECT article_number_consultant FROM article_number_reference
-                        WHERE code_id = :code_id
-                        AND article_number_consultant = :consultant_article
-                        AND article_number_source IS NULL
-                    """),
-                    {"code_id": code_id, "consultant_article": consultant_article}
-                ).fetchone()
-
-                if not existing_missing:
-                    # Add title to verification_notes
-                    title = missing_titles.get(consultant_article, "Unknown title")
-                    params["verification_notes"] = f"Missing from official sources - Title: {title}"
-                    final_missing_params.append(params)
-
-            # Insert matched articles
-            # Note: Using ON CONFLICT DO NOTHING because partial indexes don't work with ON CONFLICT
-            # The unique index idx_article_number_reference_matched_unique has WHERE article_number_source IS NOT NULL
-            if matched_params:
-                insert_query = text(
-                    """
-                    INSERT INTO article_number_reference (
-                        code_id, article_number_source, article_number_consultant,
-                        is_verified, verification_notes
-                    ) VALUES (
-                        :code_id, :article_number_source, :article_number_consultant,
-                        :is_verified, :verification_notes
-                    )
-                    ON CONFLICT DO NOTHING
-                    """
-                )
-                conn.execute(insert_query, matched_params)
-                result["matched_count"] = len(matched_params)
-
-            # Insert missing articles (article_number_source is NULL)
-            # Uses the article_number_reference_full_unique index (from migration 002)
-            # which covers all three columns
-            if final_missing_params:
-                insert_missing_query = text(
-                    """
-                    INSERT INTO article_number_reference (
-                        code_id, article_number_source, article_number_consultant,
-                        is_verified, verification_notes
-                    ) VALUES (
-                        :code_id, :article_number_source, :article_number_consultant,
-                        :is_verified, :verification_notes
-                    )
-                    ON CONFLICT (code_id, article_number_source, article_number_consultant)
-                    DO NOTHING
-                    """
-                )
-                conn.execute(insert_missing_query, final_missing_params)
-                result["missing_count"] = len(final_missing_params)
-
-            conn.commit()
-            logger.info(
-                f"Imported {result['matched_count']} matched mappings and "
-                f"{result['missing_count']} missing articles for {code_id}"
-            )
-
-    except Exception as e:
-        logger.error(f"Failed to import reference for {code_id}: {e}")
-
-    return result
-
-
-def verify_with_consultant(code_id: str) -> Dict[str, any]:
-    """
-    Verify imported articles against consultant.ru structure.
-
-    Args:
-        code_id: Code identifier to verify
-
-    Returns:
-        Dictionary with verification results
-    """
-    if code_id not in CONSULTANT_DOC_IDS:
-        return {
-            "code_id": code_id,
-            "status": "skipped",
-            "reason": "Not in consultant.ru mapping"
-        }
-
-    doc_id = CONSULTANT_DOC_IDS[code_id]
-    logger.info(f"Verifying {code_id} against consultant.ru ({doc_id})")
-
-    # Scrape consultant.ru structure
-    consultant_articles = scrape_article_numbers_from_consultant(doc_id)
-
-    if not consultant_articles:
-        return {
-            "code_id": code_id,
-            "status": "error",
-            "reason": "Failed to scrape consultant.ru"
-        }
-
-    # Import reference mappings (returns dict with matched_count, missing_count, missing_articles)
-    import_result = import_consultant_reference(code_id, consultant_articles)
-
-    # Get verification statistics
-    try:
-        with get_db_connection() as conn:
-            # Get imported articles
-            imp_query = text(
-                """
-                SELECT article_number
-                FROM code_article_versions
-                WHERE code_id = :code_id
-                """
-            )
-            result = conn.execute(imp_query, {"code_id": code_id})
-            imported_articles = set(row[0] for row in result)
-
-            # Sample format differences
-            format_diffs = []
-            diff_query = text(
-                """
-                SELECT article_number_source, article_number_consultant
-                FROM article_number_reference
-                WHERE code_id = :code_id
-                AND article_number_source IS NOT NULL
-                AND article_number_source != article_number_consultant
-                LIMIT 10
-                """
-            )
-            result = conn.execute(diff_query, {"code_id": code_id})
-            for row in result:
-                format_diffs.append(f"{row[0]} -> {row[1]}")
-
-            return {
-                "code_id": code_id,
-                "status": "success",
-                "total_in_db": len(imported_articles),
-                "total_in_consultant": len(consultant_articles),
-                "matched_count": import_result.get("matched_count", 0),
-                "missing_count": import_result.get("missing_count", 0),
-                "missing_articles": import_result.get("missing_articles", []),
-                "missing_with_titles": import_result.get("missing_with_titles", {}),
-                "format_differences": format_diffs,
-            }
-
-    except Exception as e:
-        logger.error(f"Failed to verify articles for {code_id}: {e}")
-        return {
-            "code_id": code_id,
-            "status": "error",
-            "reason": str(e)
-        }
-
-
 def main() -> int:
     """
     Main entry point.
@@ -3279,11 +2740,6 @@ def main() -> int:
     )
     parser.add_argument("--list", action="store_true", help="List available codes")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
-    parser.add_argument(
-        "--verify-consultant",
-        action="store_true",
-        help="Verify imported articles against consultant.ru structure after import",
-    )
 
     args = parser.parse_args()
 
@@ -3343,40 +2799,6 @@ def main() -> int:
                             f"{part_result.get('articles_saved', 0)} articles "
                             f"({part_result['source']})"
                         )
-
-                    # Run consultant verification for each part if requested
-                    if args.verify_consultant:
-                        print(f"\n{'─'*60}")
-                        print("Verifying against consultant.ru...")
-                        print(f"{'─'*60}")
-                        for part_result in result.get("results", []):
-                            part_code_id = part_result['code_id']
-                            if part_code_id in CONSULTANT_DOC_IDS:
-                                verify_result = verify_with_consultant(part_code_id)
-                                print(f"\n{part_code_id}:")
-                                print(f"  Status: {verify_result['status']}")
-                                if verify_result['status'] == 'success':
-                                    print(f"  In DB: {verify_result['total_in_db']}")
-                                    print(f"  In consultant.ru: {verify_result['total_in_consultant']}")
-                                    print(f"  Matched: {verify_result['matched_count']}")
-                                    print(f"  Missing: {verify_result['missing_count']}")
-                                    if verify_result['missing_articles']:
-                                        print(f"  Missing articles (first 10):")
-                                        missing_with_titles = verify_result.get('missing_with_titles', {})
-                                        for art in verify_result['missing_articles'][:10]:
-                                            title = missing_with_titles.get(art, "")
-                                            if title:
-                                                print(f"    - {art}: {title}")
-                                            else:
-                                                print(f"    - {art}")
-                                    if verify_result['format_differences']:
-                                        print(f"  Format differences (sample):")
-                                        for diff in verify_result['format_differences'][:5]:
-                                            print(f"    {diff}")
-                                else:
-                                    print(f"  Reason: {verify_result.get('reason', 'Unknown')}")
-                            else:
-                                print(f"\n{part_code_id}: Not in consultant.ru mapping")
                 else:
                     # Single-part code
                     if result.get("pages_fetched"):
@@ -3385,36 +2807,6 @@ def main() -> int:
                     print(f"Articles Processed: {result.get('articles_processed', 0)}")
                     print(f"Articles Saved: {result['articles_saved']}")
                     print(f"Source: {result['source']}")
-
-                    # Run consultant verification if requested
-                    if args.verify_consultant:
-                        print(f"\n{'─'*60}")
-                        print("Verifying against consultant.ru...")
-                        print(f"{'─'*60}")
-                        verify_result = verify_with_consultant(args.code)
-                        print(f"\nStatus: {verify_result['status']}")
-                        if verify_result['status'] == 'success':
-                            print(f"In DB: {verify_result['total_in_db']}")
-                            print(f"In consultant.ru: {verify_result['total_in_consultant']}")
-                            print(f"Matched: {verify_result['matched_count']}")
-                            print(f"Missing: {verify_result['missing_count']}")
-                            if verify_result['missing_articles']:
-                                print(f"Missing articles (first 10):")
-                                missing_with_titles = verify_result.get('missing_with_titles', {})
-                                for art in verify_result['missing_articles'][:10]:
-                                    title = missing_with_titles.get(art, "")
-                                    if title:
-                                        print(f"  - {art}: {title}")
-                                    else:
-                                        print(f"  - {art}")
-                            if verify_result['format_differences']:
-                                print(f"Format differences (sample):")
-                                for diff in verify_result['format_differences'][:5]:
-                                    print(f"  {diff}")
-                        elif verify_result['status'] == 'skipped':
-                            print(f"Skipped: {verify_result.get('reason', 'Unknown')}")
-                        else:
-                            print(f"Error: {verify_result.get('reason', 'Unknown')}")
             else:
                 print(f"Error: {result.get('error', 'Unknown error')}")
                 if "articles_found" in result:
@@ -3447,23 +2839,6 @@ def main() -> int:
             failed = [r for r in results if r["status"] != "success"]
             for r in failed:
                 print(f"  Not imported: {r['code_id']}: {r.get('error', 'Unknown error')}")
-
-            # Run consultant verification for all codes if requested
-            if args.verify_consultant:
-                print(f"\n{'='*60}")
-                print("Consultant.ru Verification")
-                print(f"{'='*60}")
-                for code_id in CODE_METADATA.keys():
-                    if code_id in CONSULTANT_DOC_IDS:
-                        verify_result = verify_with_consultant(code_id)
-                        status_symbol = "OK" if verify_result['status'] == 'success' else ("SKIP" if verify_result['status'] == 'skipped' else "ERR")
-                        print(f"  [{status_symbol}] {code_id}: ", end="")
-                        if verify_result['status'] == 'success':
-                            print(f"DB={verify_result['total_in_db']}, consultant={verify_result['total_in_consultant']}, mappings={verify_result['matched_count']}")
-                        else:
-                            print(f"{verify_result.get('reason', 'Unknown')}")
-                    else:
-                        print(f"  [---] {code_id}: Not in consultant.ru mapping")
 
             return 1 if failed else 0
 

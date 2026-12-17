@@ -38,9 +38,18 @@ The outlet(s) where the state publishes law officially, with links. A third-part
 commercial database does not count, even if it is more convenient; if one is relevant, name it
 separately under *Additional Context*.
 
+law7 takes legal data, and anything that decides how it is stored (article numbers, article
+boundaries, dates), only from these outlets, never from a commercial or aggregator copy, not even
+to resolve an ambiguity: what the official outlets cannot settle is reported, not guessed. A test
+may cite a copy made by a commercial system only when a public authority publishes it on its own
+site, by that authority's URL. The rule is under *Official Sources* in
+[CONTRIBUTING.md](https://github.com/mikhashev/law7/blob/main/CONTRIBUTING.md).
+
 - Official outlet:
 - URL(s):
 - Act or rule that makes this outlet official (if known):
+- Commercial or aggregator copies of this jurisdiction's law that an adapter must never use
+  (hosts, so that they can be added to the hook's list):
 
 ## Official Point-in-Time Oracle
 

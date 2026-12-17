@@ -20,5 +20,5 @@ regenerated=2026-12-16 pytest 8.4.2 -> 9.2.0 bump (supersedes #94)
 
 [ruff]
 version=0.16.10
-baseline=200
-regenerated=2026-12-16 ruff 0.8.6 -> 0.16.10 bump (supersedes #51); rule set pinned to the 0.8 default E4/E7/E9/F, 0.16's own default would give 1251
+baseline=193
+regenerated=2026-12-17 issue #176 removes the commercial-source code of import_base_code.py and scrape_consultant_structure.py (7 findings)

@@ -49,10 +49,8 @@ RECOMMENDED PRODUCTION SETUP:
 
 ALTERNATIVE APPROACHES:
 -----------------------
-1. **Commercial APIs**: Several services offer SUDRF scraping APIs:
-   - parser-api.com/sudrf
-   - api-assist.com/api/sudrf
-   - api-parser.ru/sudrf-ru
+1. **Commercial APIs**: not used. Third-party services that resell SUDRF data are not
+   official sources (AGENTS.md, "Official sources only").
 
 2. **Regional Court Portals**: Some regional courts have independent websites:
    - Example: https://sverdlov--perm.sudrf.ru/
