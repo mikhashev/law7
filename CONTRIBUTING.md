@@ -108,11 +108,7 @@ If you change article import or article lookup, also replay the [article and edi
 
 - **Tests with every fix:** A bug fix comes with a test that fails without the fix, plus at least one neighbouring-input check (adjacent format, boundary value, or negative case) so the fix does not break the case next to the one reported.
 - **Live schema tests are opt-in:** `scripts/test/db/test_source_provenance_live.py` runs only when `LAW7_TEST_SCRATCH_DB` names a scratch database (for example `CREATE DATABASE law7_013_scratch TEMPLATE law7` with migration `013` applied); it skips without the variable and refuses `law7`, the working database.
-- **Database migrations (`docker/postgres/migrations/`):**
-  - Open an issue first if adding a new migration.
-  - Pick the **next free numeric prefix** at the time of work, checking **open pull requests** as well so two active PRs do not collide on the same prefix (historical `001`–`003` filenames already contain duplicates, so prefix numbers are not a strict global sequence).
-  - Write migrations to be **idempotent and self-guarded** (re-running on an already-migrated database must be a no-op, and updates must verify preconditions rather than assuming row state).
-  - Keep `docker/postgres/init.sql` in sync when changing schema or seeded rows.
+- **Database migrations (`docker/postgres/migrations/`):** the rules for a new migration (an issue first, the next free number after checking open pull requests, idempotent, mirrored in `docker/postgres/init.sql`, a test, an ADR when the design has options) and what each existing migration does and where it applies are in one place: [docker/postgres/migrations/README.md](docker/postgres/migrations/README.md).
 - **Code style:**
   - TypeScript: strict mode (`tsc` must pass with 0 errors).
   - Python: `black` (line-length 100) and `ruff` (must not increase the finding count in `scripts/test/known_failures.txt`).

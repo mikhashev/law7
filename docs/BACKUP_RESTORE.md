@@ -287,6 +287,8 @@ The published SHA-256 checksum (`70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c89544715
 
 > **Important:** Do **not** run `003_*.sql` as a glob. `docker/postgres/migrations/003_add_download_urls_column.sql` is an earlier migration already present in the 2026-02-11 dump; only the explicit files listed below are post-backup migrations.
 
+Every migration, what it does, whether it is idempotent, whether `init.sql` already contains it and which databases it applies to: [docker/postgres/migrations/README.md](../docker/postgres/migrations/README.md).
+
 ### 1. Schema and `consolidated_codes` Founding-Act Alignment (Recommended for All Restores)
 
 These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`):

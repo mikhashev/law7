@@ -1,0 +1,118 @@
+# Database migrations
+
+The PostgreSQL schema comes from two places:
+
+- `docker/postgres/init.sql`, which PostgreSQL runs once, when the `law7-postgres` container starts on an empty data volume (`docker/docker-compose.yml` mounts it into `/docker-entrypoint-initdb.d/`);
+- the SQL files in this folder, which nothing runs automatically.
+
+There is no migration runner and no table that records which files a database has had. A file is applied by hand, from the repository root (Bash, Git Bash or WSL):
+
+```bash
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/<file>.sql
+```
+
+When in doubt about what a database already has, look at it (`\d table_name`). Try a migration on a scratch copy first, never on the working `law7` database (see [AGENTS.md](../../../AGENTS.md), *Rules*).
+
+Two kinds of database are meant below:
+
+- **fresh database**: built by the current `init.sql` on an empty volume;
+- **restored backup**: the public backup `law7_backup_20260211_014519`, captured on 2026-02-11 and loaded by `docker/restore.sh`, which applies no migration ([BACKUP_RESTORE.md](../../../docs/BACKUP_RESTORE.md)).
+
+## Every migration
+
+| File | Purpose | Idempotent | Already in `init.sql` | Applies to |
+|---|---|---|---|---|
+| [001_add_source_column.sql](001_add_source_column.sql) | Adds `source` (where the text came from) to `consolidated_codes` and `code_article_versions`, with an index and a comment on each. | yes | partly | fresh database; the restored backup already has `code_article_versions.source` (see [What the backup contains](#what-the-restored-backup-contains)) |
+| [001_fix_article_number_reference.sql](001_fix_article_number_reference.sql) | Lets `article_number_reference` record articles missing from the source: makes `article_number_source` nullable and replaces the three-column unique constraint by two partial unique indexes. | no | no | both, but only where `scripts/import/scrape_consultant_structure.py` created `article_number_reference`; it fails where the table does not exist |
+| [001_phase7_countries.sql](001_phase7_countries.sql) | Adds country configuration columns to `countries` and `jurisdiction_level` / `jurisdiction_id` (with two indexes) to `documents`; fills Russia's row; marks every document without a level as `federal`. | yes | no | fresh database; restored backup not determined |
+| [001_phase7c_regional_courts_ministry.sql](001_phase7c_regional_courts_ministry.sql) | Creates the regional (`regional_documents`, `regional_codes`, `regional_code_articles`), court (`court_decisions`, `practice_reviews`, `legal_positions`) and ministry (`government_agencies`, `official_interpretations`) tables with their indexes and `updated_at` triggers, and seeds three agencies. | no | partly | fresh database, where it fails as written ([Known gaps](#known-gaps), 1 and 2); the restored backup already has these tables |
+| [002_add_full_unique_constraint.sql](002_add_full_unique_constraint.sql) | Adds a full unique index on `article_number_reference (code_id, article_number_source, article_number_consultant)`, which the importers' `ON CONFLICT` on those three columns needs. | no | no | both, once an import script has created `article_number_reference`; it fails where the table does not exist |
+| [002_add_official_interpretations_unique_constraint.sql](002_add_official_interpretations_unique_constraint.sql) | Deletes duplicate `official_interpretations` rows, then adds the unique constraint `official_interpretations_unique_doc` that the upsert of `import_ministry_letters.py` needs. | no | no | fresh database, after `001_phase7c`; restored backup not determined |
+| [003_add_download_urls_column.sql](003_add_download_urls_column.sql) | Adds `official_interpretations.download_urls`, the PDF and DOCX links of a letter. | yes | no | fresh database, after `001_phase7c`; the restored backup already has it |
+| [003_consolidated_codes_official_acts.sql](003_consolidated_codes_official_acts.sql) | Anchors every `consolidated_codes` row to its founding act: adds the `founding_act_*` columns, a check on `founding_act_status` and the unique index on (number, date), and corrects every row. | yes | yes, in the form `004` leaves it | restored backup |
+| [004_consolidated_codes_referents.sql](004_consolidated_codes_referents.sql) | Makes explicit what each `consolidated_codes` column describes: adds `official_url_kind`, `official_text_eo_number` and `ips_document_type`, applies one title convention and brings names and descriptions to the seed values. | yes | yes | restored backup |
+| [005_koap_article_numbers.sql](005_koap_article_numbers.sql) | KoAP: restores the dot lost in four inserted article numbers (8.21 to 8.2.1 and so on). | yes | no | restored backup |
+| [006_labor_article_boundaries.sql](006_labor_article_boundaries.sql) | TK_RF: renumbers 3.363 to 336.3 and splits article 399 out of the end of article 398. | yes | no | restored backup |
+| [007_civil_article_boundaries.sql](007_civil_article_boundaries.sql) | GK_RF: recovers articles 452 and 453 from the text embedded in article 451. | yes | no | restored backup |
+| [008_imported_repeal_notices.sql](008_imported_repeal_notices.sql) | GK_RF and TK_RF: marks as repealed the current rows whose text is a notice repealing the whole article. | yes | no | restored backup |
+| [009_koap_collapsed_numbers.sql](009_koap_collapsed_numbers.sql) | KoAP: restores the dots in 39 further collapsed article numbers (1.31 to 1.3.1 and so on), keeping row IDs. | yes | no | restored backup |
+| [010_code_article_numbers.sql](010_code_article_numbers.sql) | NK_RF_2 and GK_RF_4: restores flattened superscript numbers (2142.1 to 214.2.1 and so on). | yes | no | restored backup |
+| [011_verified_article_numbers.sql](011_verified_article_numbers.sql) | GRK_RF, UPK_RF and VZK_RF: restores dotted numbers (81 to 8.1 and so on) and removes a foreign tail from GRK_RF 8.1. | yes | no | restored backup |
+| [012_verified_land_housing_forest_numbers.sql](012_verified_land_housing_forest_numbers.sql) | ZK_RF, ZhK_RF and LK_RF: removes a decimal point put inside integer article numbers (8.6 to 86 and so on). | yes | no | restored backup |
+| [013_source_provenance.sql](013_source_provenance.sql) | Adds the empty provenance schema of issue #103: `source_artifacts`, `source_retrievals`, `signature_checks`, six nullable provenance columns on `document_content` and the trigger that clears them when the text changes. | yes | yes, verbatim | restored backup; a no-op on a fresh database |
+
+### How the columns were checked
+
+*Idempotent* and *Already in `init.sql`* were read from the SQL of each file and of `init.sql` at the commit that added this README; no database was used. *Applies to* combines that reading with the evidence under [What the restored backup contains](#what-the-restored-backup-contains).
+
+**Idempotent** means a second run on the same database raises no error and changes nothing.
+
+- `yes` for `001_add_source_column`, `001_phase7_countries` and `003_add_download_urls_column`: only `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `COMMENT ON` and updates to fixed values. A second run of `001_phase7_countries` marks `federal` only documents still without a level, so documents loaded between the two runs are marked too.
+- `yes` for `003`, `004` and `013`: `ADD COLUMN IF NOT EXISTS`, `CREATE ... IF NOT EXISTS`, `CREATE OR REPLACE`, a `DO` block that adds a constraint only when `pg_constraint` lacks it, and updates to fixed values. For `013` the offline test `scripts/test/test_source_provenance_sql.py` (`test_only_idempotent_statements`) checks this too.
+- `yes` for `005` to `012`: every update and insert requires the stored title or body to match an MD5 digest, the expected source and version date, and an empty destination number. After one run those conditions no longer hold, so a second run matches no row (`007` also inserts with `ON CONFLICT DO NOTHING`; `008` requires `NOT is_repealed`; `009` also recognises the output of an earlier version of itself).
+- `no` for `001_fix_article_number_reference` and `002_add_full_unique_constraint`: `CREATE UNIQUE INDEX` without `IF NOT EXISTS`. Both run inside `BEGIN; ... COMMIT;`, so a second run fails and changes nothing.
+- `no` for `001_phase7c_regional_courts_ministry`: its seven `CREATE TRIGGER` statements have no `OR REPLACE`, and its agency seed uses `ON CONFLICT DO NOTHING` on a table whose only unique key is a generated UUID, so a run that gets that far inserts the three agencies again.
+- `no` for `002_add_official_interpretations_unique_constraint`: `ADD CONSTRAINT` without a guard. Its `CREATE INDEX CONCURRENTLY` also cannot run inside a transaction, so the file fails under `psql --single-transaction`.
+
+**Already in `init.sql`** compares the objects and values a file creates with those `init.sql` creates.
+
+- `yes, verbatim` for `013`: `init.sql` copies its statements under a header naming the file, and `scripts/test/test_source_provenance_sql.py` (`test_init_sql_mirrors_the_migration_statement_for_statement`) fails when the two differ.
+- `yes` for `003` and `004`, read together: `init.sql` has every column they add, the unique index `uq_consolidated_codes_founding_act`, both checks (an inline `CHECK` gets the name `consolidated_codes_<column>_check`, the name the `DO` blocks test for), and all 14 comments they write. The values of their two `UPDATE ... FROM (VALUES ...)` statements, `004` applied over `003`, were compared with the `INSERT INTO consolidated_codes` of `init.sql` for every row and seeded column, with no difference. `003` alone is older: it writes titles in the `Кодекс Российской Федерации от ...` form, the 2020 text eoNumber as the founding act of KONST_RF, and older comments, which `004` replaces. Run `003` and `004` together or not at all.
+- `partly` for `001_add_source_column`: `init.sql` has `consolidated_codes.source` and `idx_consolidated_codes_source`, but not `code_article_versions.source`, `idx_code_article_versions_source`, or either column comment.
+- `partly` for `001_phase7c_regional_courts_ministry`: `init.sql` has the function `update_updated_at_column()` and a table named `court_decisions` with a different set of columns (no `court_type`, `decision_type` or `binding_nature`); the other seven tables are not in `init.sql`.
+- `no` for the rest. `article_number_reference` is created by `scripts/import/import_base_code.py` and `scripts/import/scrape_consultant_structure.py`, not by `init.sql`; `import_base_code.py` already creates the two partial indexes of `001_fix_article_number_reference`. `005` to `012` repair rows of the backup, and `init.sql` seeds no article rows.
+
+## Duplicate prefixes
+
+Four files start with `001_`, two with `002_` and two with `003_`. They are historical: seven of them were first committed between 2026-01-22 and 2026-02-04, numbered independently of one another, and `003_consolidated_codes_official_acts.sql` reused `003` on 2026-09-14. From `004` on, every prefix belongs to one file.
+
+The file names stay as they are, because `docs/BACKUP_RESTORE.md`, `docs/SCOPE.md`, `docs/SETUP.md` and `init.sql` cite migrations by file name. Among the duplicates, name order satisfies every dependency: `001_phase7c` creates `official_interpretations` before the `002_` and `003_` files that alter it, `001_fix_article_number_reference` comes before `002_add_full_unique_constraint`, and `003_consolidated_codes_official_acts` comes before `004`. Never apply a prefix as a glob (`003_*.sql`): the two `003_` files belong to different databases.
+
+## Order on a restored backup
+
+1. [003_consolidated_codes_official_acts.sql](003_consolidated_codes_official_acts.sql)
+2. [004_consolidated_codes_referents.sql](004_consolidated_codes_referents.sql), which needs `003`: it comments on the index `003` creates.
+3. [013_source_provenance.sql](013_source_provenance.sql)
+4. Optional: `005` to `012`, in number order. They overwrite the unmodified 2026-02-11 rows of `code_article_versions`, so apply them to a separate restored database if you need the baseline figures of `docs/SCOPE.md`.
+
+This is the order of [BACKUP_RESTORE.md, *Post-Restore Migrations*](../../../docs/BACKUP_RESTORE.md#post-restore-migrations) and of [SCOPE.md §3](../../../docs/SCOPE.md#3-how-to-re-measure). Do not apply the `001_` and `002_` files or `003_add_download_urls_column.sql` to a restored backup.
+
+### What the restored backup contains
+
+Read from the code, not checked against a database:
+
+- **Contains** `code_article_versions.source` (`001_add_source_column`): migrations `005` to `012` were written against the backup and filter on that column.
+- **Contains** the tables of `001_phase7c_regional_courts_ministry`, with `court_decisions` in that file's shape rather than the shape `init.sql` gives it: `docs/SCOPE.md` §1 reports interpretations and court decisions loaded and the regional and reference tables empty, and `src/tools/search-court-decisions.ts` and `src/tools/search-interpretations.ts` read columns that only that file defines. Issue #153 records one column where the backup's `court_decisions` and `init.sql` differ.
+- **Contains** `official_interpretations.download_urls` (`003_add_download_urls_column`), as `docs/BACKUP_RESTORE.md` and `docs/SCOPE.md` §3 state.
+- **Does not contain** `003_consolidated_codes_official_acts`, `004`, `005` to `012` or `013`. Each was first committed after 2026-02-11 (2026-09-14, 2026-12-16 and 2026-12-17) and is written against the backup's state: `003` and `004` describe the restored rows they correct, `005` to `012` repair its rows, and `013` was measured on a restored copy after it was applied (`docs/SCOPE.md` §1).
+- **Not determined**: whether the backup has the effects of `001_fix_article_number_reference`, `002_add_full_unique_constraint` (or `article_number_reference` at all), `001_phase7_countries`, `002_add_official_interpretations_unique_constraint`, and the index and comments of `001_add_source_column`. All were first committed before 2026-02-11, so they may be in it. Settling it needs a fresh restore of the archive, inspected with `\d`; the working database may have had migrations applied since. Do not re-run these files to find out: three of them are not idempotent, and `001_phase7_countries` marks every document without a level as `federal`.
+
+## Known gaps
+
+Found while writing this README by reading the SQL; not fixed here.
+
+1. `001_phase7c_regional_courts_ministry.sql` cannot finish under `ON_ERROR_STOP=1` on a database where it creates `regional_documents`: the index `idx_regional_documents_jurisdiction` names a column `jurisdiction_id` that the file's own `CREATE TABLE regional_documents` does not define. The file has no transaction, so the tables created before that statement stay.
+2. On a fresh database the same file also fails on `idx_court_decisions_court_type` and `idx_court_decisions_binding` (the `court_decisions` of `init.sql` has neither column) and on `CREATE TRIGGER update_court_decisions_updated_at` (`init.sql` already creates it). Because it uses `CREATE TABLE IF NOT EXISTS`, it cannot give a fresh database the `court_decisions` that `search-court-decisions` reads.
+3. `init.sql` has no `code_article_versions.source`, which `scripts/import/import_base_code.py` inserts. A fresh database needs `001_add_source_column.sql` before an import.
+4. `001_phase7_countries.sql` updates `countries` `WHERE code = 'RU'`, but `init.sql` seeds Russia as `'ru'`, so on a fresh database that update matches no row. Issue #110 lists the country-code formats in use.
+
+Issue #149 proposes a CI check that a fresh database and a migrated one end with the same schema.
+
+## Rules for a new migration
+
+1. **Open an issue first**, as `CONTRIBUTING.md` requires.
+2. **Number:** take the highest prefix on `main` plus one, three digits, after checking that no open pull request has taken it:
+
+   ```bash
+   git fetch origin
+   git ls-tree --name-only origin/main docker/postgres/migrations/
+   gh pr list --repo mikhashev/law7 --state open --limit 100 --json number,title,files \
+     --jq '.[] | select(any(.files[]; .path | startswith("docker/postgres/migrations/"))) | "\(.number) \(.title)"'
+   ```
+
+   Never reuse a prefix and never rename an existing file.
+3. **Make it idempotent:** a second run must raise no error and change nothing. Use `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE` for functions and triggers, and a `DO` block that adds a constraint only when `pg_constraint` lacks it. Guard every `UPDATE`, `INSERT` and `DELETE` by its precondition (the stored value or its digest, an empty destination), as `005` to `012` do. Wrap the statements in `BEGIN; ... COMMIT;` (no `CREATE INDEX CONCURRENTLY` inside). Run the file twice on a scratch database before opening the pull request.
+4. **Mirror it in `init.sql`**, so a fresh database ends with the same schema. Migration `013` is the model: `init.sql` copies its statements verbatim under a header naming the file, and `test_init_sql_mirrors_the_migration_statement_for_statement` in `scripts/test/test_source_provenance_sql.py` fails when the two differ. A change to seeded rows goes into the matching `INSERT` of `init.sql` (`003` and `004`, guarded by `scripts/test/db/test_consolidated_codes_seed.py`). A repair of rows that exist only in the restored backup has nothing to mirror; say so in the file header.
+5. **Add or extend a test:** an offline test that parses the SQL and runs in CI (`scripts/test/test_source_provenance_sql.py`), a live test that runs only against a scratch database (`scripts/test/db/test_source_provenance_live.py`, `LAW7_TEST_SCRATCH_DB`), or, for a repair of backup rows, a backup test (`src/test/tools/*-backup.test.ts`, `LAW7_TEST_PUBLIC_BACKUP=1`).
+6. **Write an ADR** in `docs/adr/` when the schema change has more than one workable design, before the code ([process](../../../docs/adr/README.md)); `013` follows [ADR 0001](../../../docs/adr/0001-provenance-storage.md).
+7. **Add its row** to the table above, and, if it applies to a restored backup, add it to the post-restore list in `docs/BACKUP_RESTORE.md` (and to `docs/SCOPE.md` §3 if it changes a measured figure).
