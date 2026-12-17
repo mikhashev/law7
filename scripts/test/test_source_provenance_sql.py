@@ -8,6 +8,7 @@ backfills nothing, and every new column carries a comment.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / "docker" / "postgres" / "migrations"
 MIGRATION = MIGRATIONS / "013_source_provenance.sql"
+LIVE_TESTS = Path(__file__).resolve().parent / "db" / "test_source_provenance_live.py"
 INIT_SQL = ROOT / "docker" / "postgres" / "init.sql"
 
 NEW_TABLES = ("source_artifacts", "source_retrievals", "signature_checks")
@@ -186,7 +188,11 @@ def test_text_hash_is_documented_as_legacy_and_not_provenance(body: str):
         "    (content_artifact_id, signature_artifact_id, verifier_id, verifier_version)",
         "REFERENCES source_artifacts(id) ON DELETE SET NULL",
         "BEFORE UPDATE ON document_content",
-        "AND NEW.input_artifact_id IS NOT DISTINCT FROM OLD.input_artifact_id",
+        "AND (NEW.input_artifact_id IS NULL\n"
+        "          OR NEW.input_artifact_id IS NOT DISTINCT FROM OLD.input_artifact_id) THEN",
+        "CHECK (artifact_id IS NULL OR (http_status = 200 AND error IS NULL))",
+        "CHECK ((signer_authority = 'observed') = (signer_observed IS NOT NULL))",
+        "CHECK (signature_artifact_id IS NULL OR signature_artifact_id <> content_artifact_id)",
     ],
 )
 def test_key_statement_present(body: str, fragment: str):
@@ -230,3 +236,39 @@ def test_trigger_clears_every_provenance_column(body: str):
         assert f"NEW.{column} := NULL;" in function.group(0), column
     assert "NEW.full_text IS DISTINCT FROM OLD.full_text" in function.group(0)
     assert "NEW.raw_text IS DISTINCT FROM OLD.raw_text" in function.group(0)
+
+
+# ---------------------------------------------------------------------------
+# The opt-in guard of the live tests, exercised offline (it connects to nothing)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def live_module():
+    spec = importlib.util.spec_from_file_location("_source_provenance_live_guard", LIVE_TESTS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_scratch_guard_skips_without_the_variable(live_module, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv(live_module.SCRATCH_DB_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(live_module.SCRATCH_DB_VARIABLE, value)
+    with pytest.raises(pytest.skip.Exception):
+        live_module.scratch_database_name()
+
+
+@pytest.mark.parametrize("value", ["law7", " LAW7 ", "Law7"])
+def test_scratch_guard_refuses_the_working_database(live_module, monkeypatch, value):
+    monkeypatch.setenv(live_module.SCRATCH_DB_VARIABLE, value)
+    with pytest.raises(pytest.fail.Exception, match="working database"):
+        live_module.scratch_database_name()
+
+
+@pytest.mark.parametrize("value", ["law7_013_scratch", " law7_test ", "law7x"])
+def test_scratch_guard_accepts_other_names(live_module, monkeypatch, value):
+    monkeypatch.setenv(live_module.SCRATCH_DB_VARIABLE, value)
+    assert live_module.scratch_database_name() == value.strip()
