@@ -73,6 +73,28 @@ Every stored object supports one of three kinds of claim. The manifest, `verify.
 | Imported code articles (`code_article_versions`) | reproducible, once the input page is captured as an anchored artifact and the import extractor's version is pinned and recorded. | heuristic (unverified derived text): a program produced them from HTML pages, but neither the input bytes nor the extractor version were kept. In a database where the audited correction migrations (§3) are applied, the rows they change carry manual corrections and are heuristic, however carefully the corrections were checked. |
 | Consolidated article versions | reproducible, verified by running the same consolidator version on the same anchored inputs. | Does not exist. `amendment_applications` is empty (§1, Article history). |
 
+### 1.4 Signature check statuses
+
+A signature check (`signature_checks`, migration `013_source_provenance.sql`) records four properties of one content artifact checked against its detached signature by one verifier version. It never folds them into one verdict. This section owns their values; the schema comments, the verifier ([issue #104](https://github.com/mikhashev/law7/issues/104)) and [GLOSSARY.md](GLOSSARY.md) point here.
+
+| Property | Value | Meaning |
+|---|---|---|
+| `signature_served` | `true` | The source answered the signature request (`/file/sig?eoNumber=…`) with HTTP 200 and the complete body: its length equals `Content-Length` when the source sends one. The bytes are a `detached_signature` source artifact, whatever they turn out to contain. |
+| | `false` | The source answered **404**, and only 404. Any other answer is not a measurement: a 5xx, another 4xx, a timeout, a connection error or a truncated body is logged in `source_retrievals` and produces no signature check, so the document stays *not measured*. A check also needs the content artifact: when the PDF itself could not be retrieved completely, there is no check either. |
+| `content_bound` | `content_bound` | Both checks passed. The `messageDigest` signed attribute equals the digest of the content bytes exactly as received (Streebog-256, GOST R 34.11-2012), **and** the signature over the signed attributes verifies with the public key of the signer certificate carried in the signature. Only this value makes an artifact *signed* (§1.3). |
+| | `not_bound` | The verifier computed the checks and one of them failed. Either the digest differs (`message_digest_mismatch`: these are not the bytes that were signed, for example a replaced file, a damaged download or a different artifact), or the signature does not verify (`signature_invalid`: the signed attributes are not what the key signed). |
+| | `not_measured` | The verifier could not compute an answer. This is not a failure and not evidence either way. The reasons: no signature was served; the verifier does not implement the algorithm (`digest_algorithm_unsupported`, for example GOST R 34.11-94, found in a 2019 file in §1; `signature_algorithm_unsupported`; `public_key_unsupported`); the signature cannot be parsed (`signature_unparseable`: truncated, garbled, or not CMS); or the verifier does not handle its structure (`not_signed_data`, `signer_count_unsupported`, `signed_attributes_absent`, `message_digest_absent`, `signer_certificate_not_found`). |
+| `chain_validation` | `not_performed` | The certificate chain, revocation and trust in the root were not checked. This is the only value until a chain validator exists; a later migration widens it. |
+| `signer_authority` | `observed` | The signer certificate was found in the signature and its fields were read: subject, issuer, serial number, validity and algorithm identifiers, together with the signature's source encoding (DER, base64 or PEM), digest and signature algorithms and signing time. They are stored in `signer_observed` exactly as read. Whether that signer was entitled to publish is not judged. `observed` does not depend on `content_bound`: a GOST R 34.11-94 signature is `not_measured` and still `observed`. |
+| | `not_measured` | The certificate was not read: no signature was served, or the signature could not be parsed. |
+| verifier | `verifier_id@verifier_version` | The program and version that made the check, printed with every result. A new version checks again in a new row; an old row is never rewritten. |
+
+**A truncated signature.** A `.sig` served completely (HTTP 200, full length) whose bytes do not parse is recorded as `signature_served = true`, `content_bound = not_measured` (`signature_unparseable`) and `signer_authority = not_measured`. It is not `not_bound`: `not_bound` says that a digest or a signature was computed and did not match, and here nothing was computed. A `.sig` whose download was cut off is not a source artifact at all (§1.3); it is a failed retrieval.
+
+**The reason has no column.** Migration 013 stores the status, not the reason. The reason can be recomputed from the stored signature alone (`raw_bytes`), because parsing it, reading its algorithm identifiers and checking the signature over the signed attributes need no content bytes. For a `not_bound` check whose signature verifies, the reason left is the digest.
+
+**What `content_bound` proves** is bounded as in §1 (Provenance): the content bytes are the bytes that the certificate holder signed at the signing time. It says nothing about the placement of the act on the portal, the certificate chain, or the signer's authority to publish.
+
 ## 2. What this project is not
 
 - Not a legal advice system. It stores what the official publication said and what text results from applying published amendments. It does not decide which rule applies to a situation; transitional provisions are stored, not resolved.
