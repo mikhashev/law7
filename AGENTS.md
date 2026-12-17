@@ -17,6 +17,8 @@ uv run python scripts/tools/ci/check_ruff.py
 uv run python scripts/tools/ci/check_pytest.py
 ```
 
+`check_tsc.py` and `check_vitest.py` use only the Python standard library: if you change only `src/`, run them with plain `python` so that `uv` does not install the data-pipeline dependencies.
+
 ## Two rules
 
 - **Refuse honestly.** When history or data is missing, say what is missing and why; never return a plausible-looking wrong answer.
