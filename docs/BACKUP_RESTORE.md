@@ -125,10 +125,27 @@ docker compose up -d
 
 1. Checks dependencies (docker, curl, tar, sha256sum)
 2. Verifies containers are running
-3. Dumps PostgreSQL using `pg_dump -Fc` (custom compressed format)
-4. Creates Qdrant snapshot via REST API
-5. Generates README with database statistics
-6. Creates tar.gz archive with SHA256 checksum
+3. Runs the [personal data guard](#personal-data-guard) and stops if it refuses
+4. Dumps PostgreSQL using `pg_dump -Fc` (custom compressed format)
+5. Creates Qdrant snapshot via REST API
+6. Generates README with database statistics
+7. Creates tar.gz archive with SHA256 checksum
+
+### Personal Data Guard
+
+A backup is meant to be shared, so it must not carry personal data that the law does not require to be published. A detached signature from publication.pravo.gov.ru holds the certificate of the official who signed the act, with identifiers such as SNILS, a personal INN and an e-mail address ([SCOPE.md](SCOPE.md) §1.4). Before `pg_dump`, `backup.sh` runs `docker/public-dump-guard.sql` on the database and refuses to dump it when:
+
+- a `detached_signature` row of `source_artifacts` keeps its bytes in `raw_bytes` (the capture tool never writes them; keep signature files outside the database and the repository, `--keep-sig-dir`);
+- a `signature_checks.signer_observed` holds a key outside the allowlist of SCOPE.md §1.4, or an `INN_LE` value that is not exactly 10 digits (a 12-digit INN is a person's).
+
+`check-backup.sh` runs the same SQL on an archive: it restores only `source_artifacts` and `signature_checks` from the dump into a throwaway database inside the `law7-postgres` container, checks them and drops the database. It needs that container running, and it refuses the archive if the guard refuses. A dump made before migration 013 has no such tables and passes.
+
+Check a database without making a backup, for example a scratch copy:
+
+```bash
+cd docker
+LAW7_BACKUP_DB=law7_scratch ./backup.sh --guard-only
+```
 
 ## Verifying Backups
 
@@ -146,6 +163,7 @@ cd docker
 3. Required files presence
 4. Database statistics from README
 5. File sizes
+6. The [personal data guard](#personal-data-guard) on the dump's provenance tables (needs the `law7-postgres` container)
 
 ### Output Example (Illustrative)
 

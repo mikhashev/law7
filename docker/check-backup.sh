@@ -13,6 +13,8 @@
 #   2. Verify the SHA256 checksum (if available)
 #   3. List archive contents
 #   4. Show file sizes and database statistics
+#   5. Run the personal data guard on the dump's provenance tables (needs the
+#      law7-postgres container; see docs/BACKUP_RESTORE.md, "Personal data guard")
 
 set -e
 
@@ -257,6 +259,74 @@ verify_required_files() {
     echo ""
 }
 
+verify_public_dump_guard() {
+    log_header "Personal Data Guard"
+
+    local container="law7-postgres"
+    # Git Bash would rewrite the container path /tmp/... into a Windows path.
+    export MSYS_NO_PATHCONV=1
+    if [ -z "$(docker ps --filter "name=${container}" --format "{{.Names}}" 2>/dev/null)" ]; then
+        log_error "The ${container} container is not running: the personal data guard cannot run."
+        log_info "Start it (cd docker && docker compose up -d) and check the archive again."
+        exit 1
+    fi
+
+    local temp_dir=$(mktemp -d)
+    tar -xzf "$BACKUP_FILE" -C "$temp_dir" --wildcards '*/postgresql/law7.dump'
+    local dump=$(find "$temp_dir" -path "*/postgresql/law7.dump" | head -1)
+    local inside="/tmp/law7_guard_$$.dump"
+    local scratch="law7_dump_guard_$$"
+    # Through stdin, not docker cp: a host path from mktemp is not always one docker can read.
+    if [ -z "$dump" ] || ! docker exec -i "$container" sh -c "cat > $inside" < "$dump"; then
+        rm -rf "$temp_dir"
+        log_error "Could not hand the dump to ${container}: the personal data guard did not run."
+        exit 1
+    fi
+    rm -rf "$temp_dir"
+
+    local toc
+    if ! toc=$(docker exec "$container" pg_restore -l "$inside"); then
+        docker exec "$container" rm -f "$inside"
+        log_error "pg_restore could not read the dump: the personal data guard did not run."
+        exit 1
+    fi
+    if ! grep -Eq "TABLE DATA public (source_artifacts|signature_checks) " <<< "$toc"; then
+        docker exec "$container" rm -f "$inside"
+        log_success "No provenance tables in the dump: nothing to check."
+        echo ""
+        return
+    fi
+
+    # Only the two provenance tables, into a throwaway database, then the same SQL check
+    # backup.sh runs before pg_dump.
+    local status=0
+    docker exec "$container" createdb -U law7 "$scratch" || status=1
+    if [ $status -eq 0 ]; then  # the column defaults call uuid_generate_v4()
+        docker exec "$container" psql -U law7 -d "$scratch" -q \
+            -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp"' || status=1
+    fi
+    if [ $status -eq 0 ]; then
+        docker exec "$container" pg_restore -U law7 -d "$scratch" --no-owner \
+            -t source_artifacts -t signature_checks "$inside" || status=1
+    fi
+    if [ $status -eq 0 ]; then
+        docker exec -i "$container" psql -U law7 -d "$scratch" -v ON_ERROR_STOP=1 -q \
+            < "${SCRIPT_DIR}/public-dump-guard.sql" || status=2
+    fi
+    docker exec "$container" dropdb -U law7 --if-exists "$scratch" > /dev/null 2>&1
+    docker exec "$container" rm -f "$inside"
+
+    if [ $status -eq 2 ]; then
+        log_error "Personal data guard refused this dump: it would publish personal data."
+        exit 1
+    elif [ $status -ne 0 ]; then
+        log_error "Personal data guard could not restore the provenance tables to check them."
+        exit 1
+    fi
+    log_success "Personal data guard: no signature bytes, signer fields within the allowlist."
+    echo ""
+}
+
 show_restore_command() {
     log_header "Restore Command"
 
@@ -314,6 +384,7 @@ main() {
     verify_required_files
     list_contents
     show_statistics
+    verify_public_dump_guard
     show_restore_command
 
     echo "======================================================================"
