@@ -77,7 +77,7 @@ uv run python scripts/tools/ci/check_pytest.py
 Besides these gates, a separate job, **Hygiene**, runs on every pull request and every push to `main`, over the commits the event brings (history already on `main` is not re-checked). It fails on any refusal; warnings are printed only:
 
 - the private-data check of the [commit hooks](#commit-hooks-private-data-and-commit-messages) over the pull request's diff (`git diff <base>...<head> | checks.py diff -`), using the same `checks.py`;
-- the commit-message check over every commit in the pull request (`checks.py log <base>..<head>`);
+- the commit-message check over every commit in the pull request (`checks.py log <base>..<head>`). For a pull request from a fork it runs with `--style-warnings`: Cyrillic, a bare `#N` and a header outside the Conventional Commits types only warn, while private data in a message still fails. Pull requests are merged by squash, so a fork's branch commit messages never reach `main` (the squash commit is checked on the push to `main`), and rewriting them would only add friction; the fork's branch is public, so private data still blocks;
 - [gitleaks](https://github.com/gitleaks/gitleaks) over the same commits, a release binary pinned by version and sha256 in `ci.yml`, with `.gitleaks.toml` when the repository has one;
 - `scripts/tools/check_glossary.py` on `docs/GLOSSARY.md`.
 

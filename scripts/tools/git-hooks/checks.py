@@ -2,10 +2,10 @@
 
 One engine, several entry points (standard library only, Python 3.11+):
 
-    checks.py diff [--staged | FILE | -]   lines a unified diff adds (pre-commit hook)
-    checks.py message FILE|-               one commit message (commit-msg hook)
-    checks.py log REVRANGE                 every commit message in a git range
-    checks.py text [FILE | -]              any text, e.g. an issue or PR draft
+    checks.py diff [--staged | FILE | -]          lines a unified diff adds (pre-commit hook)
+    checks.py message [--style-warnings] FILE|-   one commit message (commit-msg hook)
+    checks.py log [--style-warnings] REVRANGE     every commit message in a git range
+    checks.py text [FILE | -]                     any text, e.g. an issue or PR draft
 
 Exit status: 0 nothing refused (warnings may be printed), 1 refused, 2 usage or
 setup error. Findings are printed masked, so the output can go to a public log.
@@ -15,7 +15,8 @@ host, host:port, ip=/host= assignment), an e-mail address outside the allowlist,
 an API key, token or private key header, a home path that carries a user name, and
 every term of the local denylist. Commit messages are checked in addition for
 Cyrillic, a bare #N reference and the Conventional Commits header; a long body and
-a quoted person only warn.
+a quoted person only warn. With --style-warnings (CI, a pull request from a fork)
+those style rules warn too, and only private data refuses (see STYLE_RULES).
 
 Everything specific to a project lives in config.toml next to this file (or the
 file given with --config); this module holds no project names or values.
@@ -30,6 +31,7 @@ take it. A check that needs more patterns passes its own detectors (functions
 from __future__ import annotations
 
 import argparse
+import enum
 import fnmatch
 import ipaddress
 import os
@@ -502,12 +504,42 @@ IDENTITY_TRAILER = re.compile(
 )
 
 
+class Rule(enum.Enum):
+    """The rule a commit-message refusal comes from."""
+
+    EMPTY = "empty message"
+    CYRILLIC = "Cyrillic"
+    BARE_REFERENCE = "bare #N reference"
+    HEADER = "Conventional Commits header"
+    PRIVATE_DATA = "private data"
+
+
+# Rules about the form of a message, not its privacy. With style_warnings (CI, a pull
+# request from a fork) they warn instead of refusing: the pull request is merged by
+# squash, so its branch commit messages never reach main, and the squash commit is
+# checked on push. Every rule outside this set, private data first, always refuses.
+STYLE_RULES = frozenset({Rule.EMPTY, Rule.CYRILLIC, Rule.BARE_REFERENCE, Rule.HEADER})
+
+
 @dataclass
 class MessageReport:
-    """What a commit message is refused for, and what it is only warned about."""
+    """What a commit message is refused for, and what it is only warned about.
+
+    `style_warnings` holds the refusals of STYLE_RULES that check_message() was asked
+    to turn into warnings; it stays empty otherwise."""
 
     refusals: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    style_warnings: list[str] = field(default_factory=list)
+    demote_style: bool = False
+
+    def refuse(self, rule: Rule, text: str) -> None:
+        """Record a refusal, or a style warning when the rule is a style rule and
+        style findings were asked to warn."""
+        if self.demote_style and rule in STYLE_RULES:
+            self.style_warnings.append(text)
+        else:
+            self.refusals.append(text)
 
 
 def stored_message(message: str) -> str:
@@ -605,23 +637,33 @@ def private_in_message(
 
 
 def check_message(
-    message: str, ctx: Context, identities: Iterable[tuple[str, str]] = ()
+    message: str,
+    ctx: Context,
+    identities: Iterable[tuple[str, str]] = (),
+    style_warnings: bool = False,
 ) -> MessageReport:
-    """All rules for one commit message (`message` as the hook receives it)."""
+    """All rules for one commit message (`message` as the hook receives it).
+
+    With `style_warnings`, a finding of STYLE_RULES goes to `report.style_warnings`
+    instead of `report.refusals`; private data is refused either way."""
     text = stored_message(message)
-    report = MessageReport()
+    report = MessageReport(demote_style=style_warnings)
     lines = text.splitlines()
     if not text.strip():
-        report.refusals.append("line 1: the message is empty")
+        report.refuse(Rule.EMPTY, "line 1: the message is empty")
         return report
     for number, line in enumerate(lines, start=1):
         if CYRILLIC.search(line):
-            report.refusals.append(f"line {number}: Cyrillic text (write the message in English)")
-    report.refusals += [f"{r} (name it: issue #N, PR #N, Fixes #N)" for r in bare_references(text)]
+            report.refuse(
+                Rule.CYRILLIC, f"line {number}: Cyrillic text (write the message in English)"
+            )
+    for ref in bare_references(text):
+        report.refuse(Rule.BARE_REFERENCE, f"{ref} (name it: issue #N, PR #N, Fixes #N)")
     problem = header_problem(lines[0], ctx.config.message_types)
     if problem:
-        report.refusals.append(problem)
-    report.refusals += [f.masked() for f in private_in_message(text, ctx, identities)]
+        report.refuse(Rule.HEADER, problem)
+    for finding in private_in_message(text, ctx, identities):
+        report.refuse(Rule.PRIVATE_DATA, finding.masked())
 
     count = body_lines(text)
     if count > ctx.config.body_max_lines:
@@ -707,6 +749,8 @@ def run_text(args: argparse.Namespace, ctx: Context) -> int:
 def _report_message(label: str, report: MessageReport) -> None:
     for warning in report.warnings:
         print(f"{label}: warning: {warning}", file=sys.stderr)
+    for warning in report.style_warnings:
+        print(f"{label}: warning (style, fork PR): {warning}", file=sys.stderr)
     if report.refusals:
         _print_findings(
             f"{label}: refused - a commit message is public and permanent:",
@@ -716,7 +760,7 @@ def _report_message(label: str, report: MessageReport) -> None:
 
 
 def run_message(args: argparse.Namespace, ctx: Context) -> int:
-    report = check_message(_read(args.file), ctx, git_identities())
+    report = check_message(_read(args.file), ctx, git_identities(), args.style_warnings)
     _report_message("commit-msg check", report)
     return 1 if report.refusals else 0
 
@@ -732,7 +776,7 @@ def run_log(args: argparse.Namespace, ctx: Context) -> int:
         if len(parts) != 6:
             continue
         sha, an, ae, cn, ce, body = parts
-        report = check_message(body, ctx, [(an, ae), (cn, ce)])
+        report = check_message(body, ctx, [(an, ae), (cn, ce)], args.style_warnings)
         _report_message(f"commit {sha[:10]}", report)
         refused += bool(report.refusals)
     if refused:
@@ -751,6 +795,13 @@ def build_parser() -> argparse.ArgumentParser:
     message.add_argument("file", help="message file (as git passes it), or - for stdin")
     log = sub.add_parser("log", help="every commit message in a git revision range")
     log.add_argument("range", help="e.g. origin/main..HEAD")
+    for command in (message, log):
+        command.add_argument(
+            "--style-warnings",
+            action="store_true",
+            help="style rules (Cyrillic, bare #N, header, empty message) warn instead of"
+            " refusing; private data still refuses (CI, pull requests from forks)",
+        )
     text = sub.add_parser("text", help="any text, e.g. an issue or pull request draft")
     text.add_argument("source", nargs="?", help="a file, or - for stdin (default)")
     return parser
