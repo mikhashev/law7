@@ -113,6 +113,8 @@ EXPECTED_CONSTRAINTS = {
         "signature_checks_chain_validation_check",
         "signature_checks_signer_authority_check",
         "signature_checks_served_has_signature_check",
+        "signature_checks_distinct_artifacts_check",
+        "signature_checks_signer_observed_check",
         "signature_checks_not_served_not_measured_check",
         "uq_signature_checks_per_verifier",
     },
@@ -157,8 +159,14 @@ pytestmark = pytest.mark.skipif(
 
 
 def scratch_database_name() -> str:
-    """The scratch database named by the opt-in variable; refuses the working database."""
+    """The scratch database named by the opt-in variable.
+
+    Skips when the variable is unset or empty and refuses (fails) when it names the working
+    database. Connects to nothing: scripts/test/test_source_provenance_sql.py runs it offline.
+    """
     name = os.environ.get(SCRATCH_DB_VARIABLE, "").strip()
+    if not name:
+        pytest.skip(f"opt-in: set {SCRATCH_DB_VARIABLE} to the name of a scratch database")
     if name.lower() == WORKING_DB:
         pytest.fail(
             f"{SCRATCH_DB_VARIABLE}={name!r} names the working database; "
@@ -228,7 +236,10 @@ def _sql(conn, statement: str, **params):
     return conn.execute(text(statement), params)
 
 
-def _expect_violation(conn, code: str, statement: str, **params) -> None:
+def _expect_violation(
+    conn, code: str, statement: str, *, constraint: str | None = None, **params
+) -> None:
+    """Expect ``statement`` to fail with SQLSTATE ``code`` (and, if given, on ``constraint``)."""
     from sqlalchemy.exc import IntegrityError
 
     savepoint = conn.begin_nested()
@@ -236,6 +247,8 @@ def _expect_violation(conn, code: str, statement: str, **params) -> None:
         _sql(conn, statement, **params)
     savepoint.rollback()
     assert raised.value.orig.pgcode == code, raised.value.orig
+    if constraint is not None:
+        assert raised.value.orig.diag.constraint_name == constraint, raised.value.orig
 
 
 def _document(conn) -> str:
@@ -291,6 +304,7 @@ def _check_sql(**overrides) -> tuple[str, dict]:
         "content_bound": "content_bound",
         "chain_validation": "not_performed",
         "signer_authority": "observed",
+        "signer_observed": '{"subject": "test"}',
         "verifier_id": "verify_sig",
         "verifier_version": "0.0.0-test",
         "verified_at": "2026-12-17T00:00:00Z",
@@ -474,27 +488,54 @@ def test_replacement_keeps_both_versions(conn):
 
 
 SIG = "<signature artifact>"
-NOT_MEASURED = {"content_bound": "not_measured", "signer_authority": "not_measured"}
+NOT_MEASURED = {
+    "content_bound": "not_measured",
+    "signer_authority": "not_measured",
+    "signer_observed": None,
+}
+SIGNER_RULE = "signature_checks_signer_observed_check"
+NOT_SERVED_RULE = "signature_checks_not_served_not_measured_check"
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    "overrides, constraint",
     [
-        {
-            "signature_served": False,
-            "content_bound": "content_bound",
-            "signer_authority": "not_measured",
-        },
-        {
-            "signature_served": False,
-            "content_bound": "not_measured",
-            "signer_authority": "observed",
-        },
-        {"signature_served": False, "signature_artifact_id": SIG, **NOT_MEASURED},
-        {"signature_served": True},
-        {"signature_artifact_id": SIG, "content_bound": "valid"},
-        {"signature_artifact_id": SIG, "chain_validation": "valid"},
-        {"signature_artifact_id": SIG, "signer_authority": "trusted"},
+        (
+            {
+                "signature_served": False,
+                "content_bound": "content_bound",
+                "signer_authority": "not_measured",
+                "signer_observed": None,
+            },
+            NOT_SERVED_RULE,
+        ),
+        (
+            {"signature_served": False, "content_bound": "not_measured"},
+            NOT_SERVED_RULE,
+        ),
+        (
+            {"signature_served": False, "signature_artifact_id": SIG, **NOT_MEASURED},
+            NOT_SERVED_RULE,
+        ),
+        ({"signature_served": True}, "signature_checks_served_has_signature_check"),
+        (
+            {"signature_artifact_id": SIG, "content_bound": "valid"},
+            "signature_checks_content_bound_check",
+        ),
+        (
+            {"signature_artifact_id": SIG, "chain_validation": "valid"},
+            "signature_checks_chain_validation_check",
+        ),
+        (
+            {"signature_artifact_id": SIG, "signer_authority": "trusted"},
+            "signature_checks_signer_authority_check",
+        ),
+        ({"signature_artifact_id": SIG, "signer_observed": None}, SIGNER_RULE),
+        ({"signature_artifact_id": SIG, "signer_authority": "not_measured"}, SIGNER_RULE),
+        (
+            {"signature_artifact_id": "<content artifact>"},
+            "signature_checks_distinct_artifacts_check",
+        ),
     ],
     ids=[
         "not-served-but-content-bound",
@@ -504,27 +545,27 @@ NOT_MEASURED = {"content_bound": "not_measured", "signer_authority": "not_measur
         "bad-content-bound",
         "bad-chain-validation",
         "bad-signer-authority",
+        "observed-without-signer-fields",
+        "signer-fields-but-not-measured",
+        "signature-is-the-content",
     ],
 )
-def test_signature_check_rejects(conn, overrides):
+def test_signature_check_rejects(conn, overrides, constraint):
     content = _artifact(conn, sha=SHA_A)
     signature = _artifact(conn, artifact_type="detached_signature", sha=SHA_B)
     values = {"content_artifact_id": content, **overrides}
     if values.get("signature_artifact_id") == SIG:
         values["signature_artifact_id"] = signature
+    elif values.get("signature_artifact_id") == "<content artifact>":
+        values["signature_artifact_id"] = content
     statement, params = _check_sql(**values)
-    _expect_violation(conn, CHECK_VIOLATION, statement, **params)
+    _expect_violation(conn, CHECK_VIOLATION, statement, constraint=constraint, **params)
 
 
 def test_signature_check_not_served_and_uniqueness(conn):
     content = _artifact(conn, sha=SHA_A)
     signature = _artifact(conn, artifact_type="detached_signature", sha=SHA_B)
-    not_served = {
-        "content_artifact_id": content,
-        "signature_served": False,
-        "content_bound": "not_measured",
-        "signer_authority": "not_measured",
-    }
+    not_served = {"content_artifact_id": content, "signature_served": False, **NOT_MEASURED}
     statement, params = _check_sql(**not_served)
     _sql(conn, statement, **params)
     # NULLS NOT DISTINCT: a second "not served" row for the same verifier version is a duplicate.
@@ -550,8 +591,36 @@ def test_retrieval_log(conn):
     _sql(conn, insert, status=404, error=None, artifact=None)  # tried: not served
     _sql(conn, insert, status=None, error="timeout", artifact=None)  # tried: no answer
     _sql(conn, insert, status=200, error=None, artifact=artifact)  # success
-    _expect_violation(conn, CHECK_VIOLATION, insert, status=404, error=None, artifact=artifact)
-    _expect_violation(conn, CHECK_VIOLATION, insert, status=None, error=None, artifact=None)
+    on_success = "source_retrievals_artifact_on_success_check"
+    _expect_violation(
+        conn,
+        CHECK_VIOLATION,
+        insert,
+        constraint=on_success,
+        status=404,
+        error=None,
+        artifact=artifact,
+    )
+    # A 200 whose download was cut short is a failed attempt: it links to no artifact.
+    _sql(conn, insert, status=200, error="truncated", artifact=None)
+    _expect_violation(
+        conn,
+        CHECK_VIOLATION,
+        insert,
+        constraint=on_success,
+        status=200,
+        error="truncated",
+        artifact=artifact,
+    )
+    _expect_violation(
+        conn,
+        CHECK_VIOLATION,
+        insert,
+        constraint="source_retrievals_outcome_check",
+        status=None,
+        error=None,
+        artifact=None,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -633,7 +702,73 @@ def test_text_change_with_same_input_in_the_statement_clears_provenance(conn):
     assert _provenance(conn, document) == (None,) * len(PROVENANCE_COLUMNS)
 
 
+def test_text_change_with_null_input_clears_provenance(conn):
+    """Setting input_artifact_id to NULL is not a new input: the old provenance must go."""
+    document, _ = _content_with_provenance(conn)
+    _sql(
+        conn,
+        "UPDATE document_content SET full_text = 'changed', input_artifact_id = NULL "
+        "WHERE document_id = :d",
+        d=document,
+    )
+    assert _provenance(conn, document) == (None,) * len(PROVENANCE_COLUMNS)
+
+
+def test_text_change_with_first_input_keeps_provenance(conn):
+    """NULL -> A1 together with the text: the new provenance is kept."""
+    document = _document(conn)
+    _sql(
+        conn,
+        "INSERT INTO document_content (document_id, full_text) VALUES (:d, 'unanchored')",
+        d=document,
+    )
+    artifact = _artifact(conn, document)
+    _sql(
+        conn,
+        "UPDATE document_content SET full_text = 'derived', input_artifact_id = :a, "
+        "extractor_id = 'pdf_text', extractor_version = '1.0.0', "
+        "canonical_bytes_rule = 'lf-utf8-nobom-v1', normalization_profile = 'none', "
+        "derived_sha256 = :h WHERE document_id = :d",
+        d=document,
+        a=artifact,
+        h=SHA_A,
+    )
+    assert _provenance(conn, document) == (
+        "pdf_text",
+        "1.0.0",
+        "lf-utf8-nobom-v1",
+        "none",
+        artifact,
+        SHA_A,
+    )
+
+
+def test_same_input_reextraction_in_two_statements_keeps_provenance(conn):
+    """The ADR's two-step path: change the text, then record provenance without a text change."""
+    document, artifact = _content_with_provenance(conn)
+    _sql(conn, "UPDATE document_content SET full_text = 'v2' WHERE document_id = :d", d=document)
+    assert _provenance(conn, document) == (None,) * len(PROVENANCE_COLUMNS)
+    _sql(
+        conn,
+        "UPDATE document_content SET input_artifact_id = :a, extractor_id = 'pdf_text', "
+        "extractor_version = '1.0.1', canonical_bytes_rule = 'lf-utf8-nobom-v1', "
+        "normalization_profile = 'none', derived_sha256 = :h WHERE document_id = :d",
+        d=document,
+        a=artifact,
+        h=SHA_B,
+    )
+    assert _provenance(conn, document) == (
+        "pdf_text",
+        "1.0.1",
+        "lf-utf8-nobom-v1",
+        "none",
+        artifact,
+        SHA_B,
+    )
+
+
 def test_text_change_with_new_input_keeps_provenance(conn):
+    """A1 -> A2 together with the text: the new provenance is kept."""
     document, _ = _content_with_provenance(conn)
     newer = _artifact(conn, None, sha=SHA_B)
     _sql(

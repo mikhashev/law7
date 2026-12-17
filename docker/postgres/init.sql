@@ -520,7 +520,7 @@ CREATE TABLE IF NOT EXISTS source_retrievals (
   artifact_id UUID
     CONSTRAINT source_retrievals_artifact_id_fkey REFERENCES source_artifacts(id),
   CONSTRAINT source_retrievals_artifact_on_success_check
-    CHECK (artifact_id IS NULL OR http_status = 200),
+    CHECK (artifact_id IS NULL OR (http_status = 200 AND error IS NULL)),
   CONSTRAINT source_retrievals_outcome_check
     CHECK (http_status IS NOT NULL OR error IS NOT NULL)
 );
@@ -549,7 +549,7 @@ COMMENT ON COLUMN source_retrievals.http_status IS
 COMMENT ON COLUMN source_retrievals.error IS
   'What went wrong, as observed (timeout, connection reset, truncated download, ...). NULL when the attempt completed without an error.';
 COMMENT ON COLUMN source_retrievals.artifact_id IS
-  'The source artifact this attempt produced or re-measured. Set only on success (HTTP 200 with the complete bytes); NULL for every failed or incomplete attempt.';
+  'The source artifact this attempt produced or re-measured. Set only on success (HTTP 200, the complete bytes, no error); NULL for every failed or incomplete attempt, including a 200 whose download was truncated.';
 
 -- -----------------------------------------------------------------------------
 -- signature_checks
@@ -576,6 +576,10 @@ CREATE TABLE IF NOT EXISTS signature_checks (
   verified_at TIMESTAMPTZ NOT NULL,
   CONSTRAINT signature_checks_served_has_signature_check
     CHECK (NOT signature_served OR signature_artifact_id IS NOT NULL),
+  CONSTRAINT signature_checks_distinct_artifacts_check
+    CHECK (signature_artifact_id IS NULL OR signature_artifact_id <> content_artifact_id),
+  CONSTRAINT signature_checks_signer_observed_check
+    CHECK ((signer_authority = 'observed') = (signer_observed IS NOT NULL)),
   CONSTRAINT signature_checks_not_served_not_measured_check
     CHECK (
       signature_served
@@ -608,9 +612,9 @@ COMMENT ON COLUMN signature_checks.content_bound IS
 COMMENT ON COLUMN signature_checks.chain_validation IS
   'Certificate chain and revocation validation: not_performed. Widened by a later migration when a chain validator exists.';
 COMMENT ON COLUMN signature_checks.signer_authority IS
-  'observed: the signer''s certificate fields were read and stored in signer_observed as they are, never judged entitled to publish; not_measured: not read.';
+  'observed: the signer''s certificate fields were read and stored in signer_observed as they are, never judged entitled to publish; not_measured: not read. signer_observed is present exactly when this is observed.';
 COMMENT ON COLUMN signature_checks.signer_observed IS
-  'The signer certificate fields as observed (subject, issuer, serial number, validity, ...), never judged. NULL means not observed.';
+  'The signer certificate fields as observed (subject, issuer, serial number, validity, ...), never judged. NULL means not observed; present exactly when signer_authority is observed.';
 COMMENT ON COLUMN signature_checks.verifier_id IS
   'Identifier of the verifier program that made this check (the verifier_id of verifier_id@verifier_version).';
 COMMENT ON COLUMN signature_checks.verifier_version IS
@@ -662,21 +666,22 @@ COMMENT ON COLUMN document_content.canonical_bytes_rule IS
 COMMENT ON COLUMN document_content.normalization_profile IS
   'Identifier of the text normalisation the extractor applied before the canonical bytes rule, if any. NULL means not recorded.';
 COMMENT ON COLUMN document_content.input_artifact_id IS
-  'The source artifact this text was derived from. NULL means the input was not anchored: the text is heuristic, with the reason unverified derived text. Cleared, with the other provenance columns, when the text changes without a new input artifact in the same UPDATE.';
+  'The source artifact this text was derived from. NULL means the input was not anchored: the text is heuristic, with the reason unverified derived text. Cleared, with the other provenance columns, when the text changes without a new input artifact in the same UPDATE; setting it to NULL in that UPDATE counts as no new input.';
 COMMENT ON COLUMN document_content.derived_sha256 IS
   'Derived hash (docs/GLOSSARY.md): sha256 of full_text after the canonical bytes rule named in canonical_bytes_rule (canonical_sha256 in scripts/core/canonical_bytes.py), lowercase hex. Compared with a re-derivation; never with the source hash. NULL means not computed.';
 COMMENT ON CONSTRAINT document_content_derived_sha256_rule_check ON document_content IS
   'A derived hash is stored only together with the identifier of the canonical bytes rule it was computed under (docs/GLOSSARY.md, canonical bytes rule).';
 
 -- Clear the provenance of derived text when the text changes without a new
--- input artifact being recorded in the same UPDATE, so stale provenance never
--- stands next to new text.
+-- input artifact being recorded in the same UPDATE (an unchanged or a NULL
+-- input_artifact_id), so stale provenance never stands next to new text.
 CREATE OR REPLACE FUNCTION document_content_clear_stale_provenance()
 RETURNS TRIGGER AS $$
 BEGIN
   IF (NEW.full_text IS DISTINCT FROM OLD.full_text
       OR NEW.raw_text IS DISTINCT FROM OLD.raw_text)
-     AND NEW.input_artifact_id IS NOT DISTINCT FROM OLD.input_artifact_id THEN
+     AND (NEW.input_artifact_id IS NULL
+          OR NEW.input_artifact_id IS NOT DISTINCT FROM OLD.input_artifact_id) THEN
     NEW.extractor_id := NULL;
     NEW.extractor_version := NULL;
     NEW.canonical_bytes_rule := NULL;
@@ -689,7 +694,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 COMMENT ON FUNCTION document_content_clear_stale_provenance() IS
-  'BEFORE UPDATE on document_content: when full_text or raw_text changes and input_artifact_id is not changed in the same statement, sets extractor_id, extractor_version, canonical_bytes_rule, normalization_profile, input_artifact_id and derived_sha256 to NULL (not measured).';
+  'BEFORE UPDATE on document_content: when full_text or raw_text changes and the same statement leaves input_artifact_id unchanged or sets it to NULL (no new input artifact), sets extractor_id, extractor_version, canonical_bytes_rule, normalization_profile, input_artifact_id and derived_sha256 to NULL (not measured).';
 
 CREATE OR REPLACE TRIGGER document_content_clear_stale_provenance
   BEFORE UPDATE ON document_content
