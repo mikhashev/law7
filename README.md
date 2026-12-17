@@ -154,6 +154,7 @@ The Docker Compose setup is in `docker/`.
 | [DATA_PIPELINE](docs/DATA_PIPELINE.md) | Pipeline commands: code import, sync, content parsing |
 | [BACKUP_RESTORE](docs/BACKUP_RESTORE.md) | Creating, verifying and restoring database backups |
 | [CONTRIBUTING](CONTRIBUTING.md) | How to propose, verify and submit a change |
+| [CHANGELOG](CHANGELOG.md) | What changed between versions, and what you need to do after updating |
 
 ## Contributing
 

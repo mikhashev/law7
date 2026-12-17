@@ -21,6 +21,7 @@ Fixes #
 - [ ] I have updated relevant documentation (and verified `docs/GLOSSARY.md` with `scripts/tools/check_glossary.py` if docs changed)
 - [ ] Every new project term this PR introduces has a `docs/GLOSSARY.md` entry in this PR
 - [ ] If this PR changes what is true today, `docs/SCOPE.md` is updated from a measurement
+- [ ] A user-visible change (tool output or input, data, migrations, setup requirements) adds an entry under *Unreleased* in [CHANGELOG.md](https://github.com/mikhashev/law7/blob/main/CHANGELOG.md), linking this PR
 - [ ] Node CI gates pass (`python scripts/tools/ci/check_tsc.py` and `python scripts/tools/ci/check_vitest.py`)
 - [ ] Python CI gates pass (`uv run python scripts/tools/ci/check_ruff.py` and `uv run python scripts/tools/ci/check_pytest.py`)
 - [ ] Every claim in this PR description (test counts, legal citations, DB row checks) was verified directly
