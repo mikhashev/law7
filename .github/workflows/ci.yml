@@ -182,7 +182,7 @@ jobs:
           BASE: ${{ steps.range.outputs.base }}
           HEAD_SHA: ${{ steps.range.outputs.head }}
         run: |
-          git diff --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$BASE...$HEAD_SHA" \
+          git -c core.quotepath=off diff --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$BASE...$HEAD_SHA" \
             | python scripts/tools/git-hooks/checks.py diff -
 
       # The commit-msg hook's check over every commit message in the range.
@@ -202,7 +202,7 @@ jobs:
           HEAD_SHA: ${{ steps.range.outputs.head }}
         run: |
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -sSfL -o "$archive" \
+          curl -sSfL --retry 3 --retry-delay 2 -o "$archive" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  $archive" | sha256sum --check --strict
           mkdir -p "$RUNNER_TEMP/gitleaks"
