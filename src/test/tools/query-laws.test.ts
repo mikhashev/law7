@@ -204,7 +204,8 @@ describe('query-laws tool', () => {
     it('describes PostgreSQL Russian FTS and OR fallback without claiming trigrams', () => {
       expect(queryLawsTool.description).toContain('to_tsvector');
       expect(queryLawsTool.description).toContain('plainto_tsquery');
-      expect(queryLawsTool.description).toContain('to_tsquery');
+      expect(queryLawsTool.description).toMatch(/\bto_tsquery\b/);
+      expect(queryLawsTool.description).toContain('OR fallback');
       expect(queryLawsTool.description?.toLowerCase()).not.toContain('trigram');
     });
   });
