@@ -1,7 +1,6 @@
 """
 Law7 API Explorer
 Fetches and inspects pravo.gov.ru API responses to understand data structure.
-Based on ygbis exploration patterns.
 """
 import json
 import logging

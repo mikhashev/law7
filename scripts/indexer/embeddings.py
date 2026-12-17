@@ -1,7 +1,6 @@
 """
 Embeddings Generator for semantic search.
 Uses sentence-transformers to generate embeddings for document text.
-Based on ygbis patterns for batch processing and error handling.
 """
 import hashlib
 import logging

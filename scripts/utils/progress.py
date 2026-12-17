@@ -1,6 +1,5 @@
 """
 Progress tracking utilities.
-Based on ygbis patterns for progress tracking.
 """
 import logging
 import sys

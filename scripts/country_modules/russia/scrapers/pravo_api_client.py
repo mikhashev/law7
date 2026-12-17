@@ -1,7 +1,6 @@
 """
 Pravo.gov.ru API Client.
 Handles communication with the pravo.gov.ru API with retry logic.
-Based on ygbis patterns.
 
 This is the Russia-specific scraper for the official Russian legal document portal.
 """

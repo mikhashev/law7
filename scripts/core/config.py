@@ -1,6 +1,6 @@
 """
 Law7 Data Pipeline Configuration
-Centralized configuration based on ygbis patterns
+Centralized configuration for database, API, and sync settings.
 """
 
 import os
@@ -28,7 +28,7 @@ PRAVO_API_BASE_URL = os.getenv("PRAVO_API_BASE_URL", "http://publication.pravo.g
 PRAVO_API_TIMEOUT = int(os.getenv("PRAVO_API_TIMEOUT", "30"))
 PRAVO_MAX_RETRIES = int(os.getenv("PRAVO_MAX_RETRIES", "3"))
 
-# Retry configuration (from ygbis pattern)
+# Retry configuration
 BACKOFF_BASE_DELAY = int(os.getenv("BACKOFF_BASE_DELAY", "1"))  # 1 second
 BACKOFF_MULTIPLIER = int(os.getenv("BACKOFF_MULTIPLIER", "2"))
 BACKOFF_MAX_DELAY = int(os.getenv("BACKOFF_MAX_DELAY", "60"))  # 60 seconds
@@ -96,7 +96,7 @@ LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 LOG_FORMAT = os.getenv("LOG_FORMAT", "text")  # 'text' or 'json'
 
 # =============================================================================
-# Progress Bar Configuration (from ygbis pattern)
+# Progress Bar Configuration
 # =============================================================================
 PROGRESS_BAR_ENABLED = os.getenv("PROGRESS_BAR_ENABLED", "true").lower() == "true"
 
@@ -127,7 +127,7 @@ def get_pravo_api_url(endpoint: str = "") -> str:
 
 def calculate_backoff_delay(attempt: int) -> int:
     """
-    Calculate exponential backoff delay (from ygbis pattern).
+    Calculate exponential backoff delay.
 
     Args:
         attempt: The retry attempt number (0-indexed)

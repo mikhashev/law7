@@ -178,7 +178,7 @@ def test_parse_allowlist_reads_version_without_disturbing_entries(tmp_path: Path
                 "# header comment, ignored",
                 "",
                 "scripts/test/some_test.py::test_still_broken",
-                "# ^ see audit/PLAN stage 3",
+                "# ^ see docs/ROADMAP.md Stage 3",
                 "",
                 "[pytest]",
                 "version=8.4.2",
@@ -276,7 +276,7 @@ def test_note_line_attaches_to_the_entry_above_and_stays_out_of_entries(tmp_path
         tmp_path / "known_failures.txt",
         "# plain header comment",
         "scripts/test/x.py::test_y",
-        "# ^ broken since migration 003, see audit/PLAN stage 3",
+        "# ^ broken since migration 003, see docs/ROADMAP.md Stage 3",
         "scripts/test/z.py::test_w",
         "# ^ also stage 3",
         "",
@@ -290,7 +290,7 @@ def test_note_line_attaches_to_the_entry_above_and_stays_out_of_entries(tmp_path
     # would look like one more allowlisted failure, forever.
     assert allow.entries == ["scripts/test/x.py::test_y", "scripts/test/z.py::test_w"]
     assert allow.notes["scripts/test/x.py::test_y"] == [
-        "# ^ broken since migration 003, see audit/PLAN stage 3"
+        "# ^ broken since migration 003, see docs/ROADMAP.md Stage 3"
     ]
     assert allow.notes["scripts/test/z.py::test_w"] == ["# ^ also stage 3"]
 
@@ -324,7 +324,7 @@ def test_generate_keeps_the_note_of_a_still_failing_id(tmp_path: Path, monkeypat
     path = _write(
         tmp_path / "known_failures.txt",
         "fake.module::test_still_broken",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "fake.module::test_fixed",
         "# ^ note that must disappear with its id",
         "",
@@ -352,7 +352,7 @@ def test_generate_keeps_the_note_of_a_still_failing_id(tmp_path: Path, monkeypat
     assert code == 0
 
     text = path.read_text(encoding="utf-8")
-    assert "# ^ see audit/PLAN stage 3" in text
+    assert "# ^ see docs/ROADMAP.md Stage 3" in text
     # The fixed test and its note are both gone.
     assert "fake.module::test_fixed" not in text
     assert "note that must disappear" not in text
@@ -361,7 +361,7 @@ def test_generate_keeps_the_note_of_a_still_failing_id(tmp_path: Path, monkeypat
 
     reparsed = parse_allowlist(path)
     assert reparsed.entries == ["fake.module::test_still_broken"]
-    assert reparsed.notes["fake.module::test_still_broken"] == ["# ^ see audit/PLAN stage 3"]
+    assert reparsed.notes["fake.module::test_still_broken"] == ["# ^ see docs/ROADMAP.md Stage 3"]
 
 
 def test_render_other_sections_carries_notes_on_section_lines():
@@ -475,7 +475,7 @@ def test_pytest_gate_fails_on_a_stale_allowlist_entry(tmp_path: Path, monkeypatc
     path = _write(
         tmp_path / "known_failures.txt",
         "fake.module::test_fixed_but_still_listed",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "",
         "[pytest]",
         "version=8.4.2",
@@ -496,7 +496,7 @@ def test_pytest_gate_passes_when_every_entry_still_fails(tmp_path: Path, monkeyp
     path = _write(
         tmp_path / "known_failures.txt",
         "fake.module::test_broken",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "",
         "[pytest]",
         "version=8.4.2",
@@ -514,7 +514,7 @@ def test_vitest_gate_fails_on_a_stale_allowlist_entry(tmp_path: Path, monkeypatc
     path = _write(
         tmp_path / "known_failures.txt",
         "src/test/x.test.ts > suite > passes now",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "",
         "[vitest]",
         "version=2.1.9",
@@ -535,7 +535,7 @@ def test_vitest_gate_passes_when_the_listed_test_still_fails(tmp_path: Path, mon
     path = _write(
         tmp_path / "known_failures.txt",
         "src/test/x.test.ts > suite > still broken",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "",
         "[vitest]",
         "version=2.1.9",
@@ -585,7 +585,7 @@ def test_ruff_generate_writes_the_new_count_and_version(tmp_path: Path, monkeypa
     path = _write(
         tmp_path / "known_failures.txt",
         "fake.module::test_broken",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "",
         "[pytest]",
         "version=8.4.2",
@@ -617,7 +617,7 @@ def test_ruff_generate_writes_the_new_count_and_version(tmp_path: Path, monkeypa
     assert allow.sections["ruff"].kv["baseline"] == "190"
     # The pytest half of the same file -- entry, note and version -- survives.
     assert allow.entries == ["fake.module::test_broken"]
-    assert allow.notes["fake.module::test_broken"] == ["# ^ see audit/PLAN stage 3"]
+    assert allow.notes["fake.module::test_broken"] == ["# ^ see docs/ROADMAP.md Stage 3"]
     assert allow.sections["pytest"].kv == {"version": "8.4.2"}
 
     # ... and the gate it just rewrote now passes at the new count.
@@ -647,7 +647,7 @@ def test_entry_without_a_note_is_rejected_naming_path_and_line(tmp_path: Path):
     path = _write(
         tmp_path / "known_failures.txt",
         "a.py::test_documented",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
         "a.py::test_undocumented",
         "",
         "[pytest]",
@@ -690,12 +690,12 @@ def test_a_multi_line_note_satisfies_the_requirement(tmp_path: Path):
         tmp_path / "known_failures.txt",
         "a.py::test_x",
         "# ^ blocked on the Phase 7A shim,",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
     )
     allow = parse_allowlist(path)
     assert allow.notes["a.py::test_x"] == [
         "# ^ blocked on the Phase 7A shim,",
-        "# ^ see audit/PLAN stage 3",
+        "# ^ see docs/ROADMAP.md Stage 3",
     ]
 
 
@@ -719,9 +719,9 @@ def test_an_entry_without_a_note_makes_the_gate_exit_1(tmp_path: Path, monkeypat
 
 
 def test_fill_missing_notes_only_fills_the_gaps():
-    notes = {"a.py::test_known": ["# ^ see audit/PLAN stage 3"]}
+    notes = {"a.py::test_known": ["# ^ see docs/ROADMAP.md Stage 3"]}
     filled = fill_missing_notes(["a.py::test_known", "a.py::test_new"], notes)
-    assert filled["a.py::test_known"] == ["# ^ see audit/PLAN stage 3"]
+    assert filled["a.py::test_known"] == ["# ^ see docs/ROADMAP.md Stage 3"]
     assert filled["a.py::test_new"] == [f"# ^ TODO: reason (added by --generate {utc_today()})"]
     # The caller's dict is not mutated: --generate reuses the parsed notes.
     assert "a.py::test_new" not in notes

@@ -1,5 +1,4 @@
 # Docker Compose configuration for law7
-# Based on patterns from ygbis
 
 services:
   postgres:

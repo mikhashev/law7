@@ -1,6 +1,5 @@
 """
 PostgreSQL batch upsert indexer.
-Based on ygbis batch saver pattern.
 """
 import logging
 from datetime import datetime
