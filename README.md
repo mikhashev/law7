@@ -93,7 +93,7 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 
 | Tool | Description |
 |------|-------------|
-| `query-laws` | Keyword search (PostgreSQL Russian full-text search) over the stored text of legal documents. For most documents that text is the annotation and heading layer, not the body of the act. Semantic and hybrid search are not implemented. |
+| `query-laws` | Keyword search over the stored text of legal documents: Russian full-text search over `document_content.full_text` with `plainto_tsquery` (all words), falling back to an OR of the words through `to_tsquery` when that returns no rows. For most documents that text is the annotation and heading layer, not the body of the act. Semantic and hybrid search are not implemented. |
 | `get-law` | Retrieve a specific document by `eo_number` |
 | `list-countries` | List supported countries (currently Russia) |
 | `get-statistics` | Get live database statistics, snapshot date, and content coverage |
