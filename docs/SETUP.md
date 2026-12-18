@@ -36,7 +36,7 @@ SHA256 `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`; resto
 apply the post-restore migrations, 015 included.
 
 The SHA256 identifies the raw `.tar.gz` archive as distributed, **before** any local migration
-is applied. Check it after downloading:
+is applied. Check it before restoring:
 
 ```bash
 sha256sum law7_backup_20260211_014519.tar.gz        # Linux / Git Bash / WSL
