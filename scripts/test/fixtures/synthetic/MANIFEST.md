@@ -21,7 +21,7 @@ Rebuild, byte for byte (the output is deterministic; a test compares it with the
 python scripts/tools/provenance/synthetic_sig.py --out scripts/test/fixtures/synthetic
 ```
 
-| File | Bytes | sha256 | What it is | `law7.verify_sig@0.1.0` |
+| File | Bytes | sha256 | What it is | `law7.verify_sig@0.1.1` |
 |---|---|---|---|---|
 | `synthetic.pdf` | 160 | `02975bfaf5883e303cc1fe8267db8883cb4728beac005b9a39a323ac117c61ee` | a minimal PDF-like byte string | (content) |
 | `synthetic.der.sig` | 979 | `9028388c78e9b7a00e5ebe8bf9bc9b95f66e809577d4d150de7edbb7e43f78e3` | CAdES-BES over `synthetic.pdf`, Streebog-256, DER | `content_bound` |

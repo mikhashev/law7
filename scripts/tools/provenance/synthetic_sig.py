@@ -169,11 +169,15 @@ def make_signature(
     certificate: x509.Certificate | None = None,
     digest_oid: str = vs.OID_STREEBOG_256,
     message_digest: bytes | None = None,
+    signature_oid: str = vs.OID_GOST_2012_256_KEY,
 ) -> bytes:
     """DER of a detached CAdES-BES SignedData over ``content``.
 
     ``digest_oid`` other than Streebog-256 only declares that algorithm (for the
-    not_measured case): the messageDigest is still a Streebog-256 unless given.
+    not_measured case): the messageDigest is still a Streebog-256 unless given. Likewise
+    ``signature_oid`` only names the SignerInfo signature algorithm: the value is always
+    GOST R 34.10-2012 with the 256-bit test key. The default is the key OID, as the portal's
+    files carry it.
     """
     cert = certificate or make_certificate()
     digest = message_digest if message_digest is not None else vs.streebog256(content)
@@ -206,7 +210,7 @@ def make_signature(
             ),
             "digest_algorithm": {"algorithm": digest_oid},
             "signed_attrs": attrs,
-            "signature_algorithm": {"algorithm": vs.OID_GOST_2012_256_KEY},
+            "signature_algorithm": {"algorithm": signature_oid},
             "signature": signature,
         }
     )

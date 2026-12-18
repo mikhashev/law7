@@ -12,8 +12,10 @@ in docs/SCOPE.md section 1.4; the sample design in docs/SCOPE.md section 3.1).
   gets ``--min-per-stratum`` documents (all of them when it is smaller), the rest of
   ``--sample-size`` goes to strata in proportion to their size. Inside a stratum documents are
   ranked by ``md5(seed:eo_number)``, so the sample is reproducible from ``--seed`` alone.
-  Capture order: regional before federal (block ``0001``), oldest year first, and inside a
-  year one document per stratum in turn, so a run cut short still spreads over the blocks.
+  Capture order: by rank first, so every stratum gives its first document before any
+  stratum gives its second, and a run cut short (``--limit``) reaches as many strata as it
+  has documents, up to all of them; inside one rank, regional before federal (block
+  ``0001``), then oldest year first, then block and ``eo_number``.
 * **Per document.** The ``.sig`` first: a served signature decides whether the PDF needs a
   Streebog-256 besides its sha256. Both are streamed in chunks and hashed on the fly; the
   PDF is never held in memory, and a 200 whose body does not start with ``%PDF-`` is a failed
@@ -67,7 +69,7 @@ for _path in (_HERE, _HERE.parents[1]):  # verify_sig, then scripts/ (for core.c
 import verify_sig as vs  # noqa: E402
 
 CAPTURE_ID = "law7.capture_sample"
-CAPTURE_VERSION = "0.1.0"
+CAPTURE_VERSION = "0.1.1"
 USER_AGENT = f"{CAPTURE_ID}/{CAPTURE_VERSION} (+https://github.com/mikhashev/law7)"
 DEFAULT_BASE_URL = "http://publication.pravo.gov.ru"
 WORKING_DATABASE = "law7"
@@ -154,8 +156,14 @@ def allocate(strata: Iterable[Stratum], total: int, minimum: int) -> dict[tuple[
 
 
 def capture_order(documents: Iterable[SampleDocument]) -> list[SampleDocument]:
-    """Regional before federal, oldest year first, one document per stratum in turn."""
-    return sorted(documents, key=lambda d: (d.federal, d.year, d.rank, d.block, d.eo_number))
+    """Rank first: one document per stratum in turn, over all strata.
+
+    Every stratum's rank-1 document comes before any stratum's rank-2 one, so the first N
+    documents of the plan reach min(N, number of strata) strata, whatever their class or
+    year. Inside one rank: regional before federal, oldest year first, then block and
+    ``eo_number``, which makes the order total and reproducible.
+    """
+    return sorted(documents, key=lambda d: (d.rank, d.federal, d.year, d.block, d.eo_number))
 
 
 def _wilson(p: float, n: float, z: float = Z_95) -> tuple[float, float]:

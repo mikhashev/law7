@@ -44,11 +44,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from asn1crypto import cms, core
+from asn1crypto import cms, core, parser
 from gostcrypto import gosthash, gostsignature
 
 VERIFIER_ID = "law7.verify_sig"
-VERIFIER_VERSION = "0.1.0"
+VERIFIER_VERSION = "0.1.1"
 VERIFIER = f"{VERIFIER_ID}@{VERIFIER_VERSION}"
 
 CONTENT_BOUND = "content_bound"
@@ -224,6 +224,24 @@ class _SubjectPublicKeyInfo(core.Sequence):
     _fields = [("algorithm", _AlgorithmIdentifier), ("public_key", core.BitString)]
 
 
+def _encoded(value) -> bytes:
+    """The bytes of a parsed value as the signature carries them, without ``dump()``.
+
+    asn1crypto 1.5.1 ``dump()`` takes a header whose last octet is 0x80 for an indefinite
+    length, even when that octet ends a definite length such as 0x0980, and then re-encodes
+    the value instead of returning its bytes (issue #186). For a certificate the re-encoding
+    parses its SubjectPublicKeyInfo with asn1crypto's own key types, which have no GOST
+    entry: ``KeyError: '1.2.643.7.1.1.1.1'`` (the GOST R 34.10-2012 256-bit key). For signed
+    attributes it sorts the SET OF, which can change the signed bytes. Here the header of an
+    untagged or implicitly tagged value is rebuilt from its tag and the length of its
+    contents as parsed; nothing is re-encoded.
+
+    Call it before any ``dump()`` on the same value: once ``dump()`` has re-encoded a value,
+    its ``contents`` are the re-encoded bytes, and this returns those instead of the original.
+    """
+    return parser.emit(value.class_, value.method, value.tag, value.contents)
+
+
 # ---------------------------------------------------------------------------
 # signer_observed: an explicit allowlist (docs/SCOPE.md 1.4)
 # ---------------------------------------------------------------------------
@@ -360,7 +378,7 @@ def _find_signer_certificate(signed_data, signer_info) -> Any | None:
 
 def _read_signer(cert) -> _Signer:
     tbs = cert["tbs_certificate"]
-    spki = _SubjectPublicKeyInfo.load(tbs["subject_public_key_info"].dump())
+    spki = _SubjectPublicKeyInfo.load(_encoded(tbs["subject_public_key_info"]))
     param_set = None
     parameters = spki["algorithm"]["parameters"]
     if parameters is not None and parameters.dump()[:1] == b"\x30":
@@ -400,7 +418,7 @@ def _observe(signer: _Signer, signed_data, signer_info, encoding: str) -> dict[s
             "public_key_algorithm": signer.spki["algorithm"]["algorithm"].dotted,
             "public_key_param_set": signer.param_set,
             "signature_algorithm": cert["signature_algorithm"]["algorithm"].dotted,
-            "cert_sha256": hashlib.sha256(cert.dump()).hexdigest(),
+            "cert_sha256": hashlib.sha256(_encoded(cert)).hexdigest(),
         },
     }
 
@@ -574,7 +592,7 @@ def _signature_valid(parsed: ParsedSignature) -> bool:
     Checked against real portal signatures (scripts/test/tools/test_verify_sig_live_portal.py)
     and against the synthetic ones, which synthetic_sig.py builds the same way.
     """
-    signed_attrs = parsed._signer_info["signed_attrs"].dump()
+    signed_attrs = _encoded(parsed._signer_info["signed_attrs"])
     digest = streebog256(b"\x31" + signed_attrs[1:])
     key = parsed._public_key  # 64 bytes, checked by parse_signature
     public_key = key[:32][::-1] + key[32:][::-1]

@@ -546,6 +546,197 @@ def test_truncated_or_garbled_signature_is_not_measured(sig):
 
 
 # ---------------------------------------------------------------------------
+# Signature algorithm OIDs, and lengths whose last octet is 0x80 (issue #186)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "oid,status,reason",
+    [
+        pytest.param(vs.OID_GOST_2012_256_KEY, "content_bound", None, id="2012-256-key"),
+        pytest.param(vs.OID_GOST_2012_256_WITH_STREEBOG, "content_bound", None, id="2012-256"),
+        pytest.param(
+            "1.2.643.7.1.1.1.2", "not_measured", "signature_algorithm_unsupported", id="512-key"
+        ),
+        pytest.param(
+            "1.2.643.7.1.1.3.3", "not_measured", "signature_algorithm_unsupported", id="2012-512"
+        ),
+        pytest.param("1.2.3.4", "not_measured", "signature_algorithm_unsupported", id="unknown"),
+    ],
+)
+def test_the_signer_info_signature_algorithm_oid(oid, status, reason):
+    """The 256-bit key OID and the signature OID both name GOST R 34.10-2012-256 there; the
+    512-bit pair (not implemented) and an unknown OID are not measured, with their reason."""
+    result = vs.verify_detached(PDF, synth.make_signature(PDF, signature_oid=oid))
+    assert (result.content_bound, result.reason) == (status, reason)
+    assert result.signer_observed["signature_algorithm"] == oid  # recorded as carried
+    assert_schema_shape(result)
+
+
+# asn1crypto 1.5.1 takes a header whose last octet is 0x80 for an indefinite length, even
+# when it ends a definite one such as 0x0180, and then re-encodes the value. The two real
+# signatures of issue #186 carry a signer certificate 0x0980 bytes long. asn1crypto cannot
+# build such a signature either (its dump() fails the same way), so the tests build a normal
+# one and splice the element in, re-writing the lengths around it.
+
+
+def _ends_in_0x80(der: bytes) -> bool:
+    """A two-octet definite length whose last octet is 0x80, such as 30 82 01 80."""
+    return der[1] == 0x82 and der[3] == 0x80
+
+
+def _splice(der: bytes, replace: dict[bytes, bytes]) -> bytes:
+    """``der`` with each element listed in ``replace`` swapped, enclosing lengths re-written."""
+    from asn1crypto import parser
+
+    out, offset = bytearray(), 0
+    while offset < len(der):
+        class_, method, tag, header, contents, trailer = parser.parse(der[offset:])
+        element = der[offset : offset + len(header) + len(contents) + len(trailer)]
+        offset += len(element)
+        if element in replace:
+            out += replace[element]
+        elif method:
+            out += parser.emit(class_, method, tag, _splice(contents, replace))
+        else:
+            out += element
+    return bytes(out)
+
+
+def _padded_certificate_der(offset: int = 0) -> bytes:
+    """DER of the test certificate with a padding OU in its subject (its issuer stays the
+    plain subject, so the signer identifier still matches), its length ending in 0x80 plus
+    ``offset``. Only the first dump() of a new object works: asn1crypto re-encodes later."""
+
+    def der(size: int) -> bytes:
+        cert = synth.make_certificate((("2.5.4.11", "p" * size),), issuer=synth.SUBJECT)
+        return cert.dump()
+
+    size, encoded = 1, der(1)
+    for _ in range(5):  # the length grows with the padding, a header octet at times
+        if _ends_in_0x80(encoded):
+            return der(size + offset) if offset else encoded
+        length = int.from_bytes(encoded[2:4], "big")
+        size += (0x80 - length) % 0x100 or 0x100
+        encoded = der(size)
+    raise AssertionError("no padding gives a length ending in 0x80")
+
+
+@pytest.mark.parametrize("offset", [0, -1, 1], ids=["0x80", "0x7f", "0x81"])
+def test_a_certificate_whose_length_ends_in_0x80_is_read_and_content_bound(offset):
+    """Regression (issue #186): such a certificate was re-encoded to hash it, which raised
+    KeyError '1.2.643.7.1.1.1.1' on its GOST key: signature_unparseable. 0x7f and 0x81 are
+    the neighbouring lengths, which never failed."""
+    cert = _padded_certificate_der(offset)
+    assert _ends_in_0x80(cert) == (offset == 0)
+    sig = _splice(synth.make_signature(PDF), {synth.make_certificate().dump(): cert})
+    assert cert in sig
+    result = vs.verify_detached(PDF, sig)
+    assert (result.content_bound, result.reason) == ("content_bound", None)
+    assert result.signer_authority == "observed"
+    observed = result.signer_observed["certificate"]
+    assert observed["cert_sha256"] == hashlib.sha256(cert).hexdigest()  # the bytes carried
+    assert observed["public_key_algorithm"] == vs.OID_GOST_2012_256_KEY
+    assert "p" * 10 in observed["subject"]["OU"][-1]  # the padded certificate was read
+    assert_schema_shape(result)
+
+
+def _key_info(payload: bytes) -> bytes:
+    """DER of a GOST 2012-256 SubjectPublicKeyInfo whose BIT STRING holds ``payload``."""
+    from asn1crypto import core
+
+    parameters = vs._GostKeyParameters(
+        {"public_key_param_set": synth.PARAM_SET, "digest_param_set": vs.OID_STREEBOG_256}
+    )
+    return vs._SubjectPublicKeyInfo(
+        {
+            "algorithm": {
+                "algorithm": vs.OID_GOST_2012_256_KEY,
+                "parameters": core.Any.load(parameters.dump()),
+            },
+            "public_key": synth._bit_string(payload),
+        }
+    ).dump()
+
+
+def test_a_key_info_whose_length_ends_in_0x80_is_not_measured_not_unparseable():
+    """The certificate's SubjectPublicKeyInfo was re-encoded the same way when it is 128
+    bytes long (30 81 80); here a key of the wrong size makes it so."""
+    key = synth.public_key_le()
+    extra = next(n for n in range(1, 64) if _key_info(_octet_string(key + bytes(n)))[2] == 0x80)
+    spki = _key_info(_octet_string(key + bytes(extra)))
+    assert spki[:3] == bytes([0x30, 0x81, 0x80])
+    sig = _splice(synth.make_signature(PDF), {_key_info(_octet_string(key)): spki})
+    assert spki in sig
+    result = vs.verify_detached(PDF, sig)
+    assert (result.content_bound, result.reason) == ("not_measured", "public_key_unsupported")
+    assert result.signer_authority == "observed"
+    assert_schema_shape(result)
+
+
+def _unsorted_attributes(padding: int) -> list:
+    """A padding attribute (example OID arc 2.999) first: a SET OF in DER would put it last."""
+    from asn1crypto import cms, core
+
+    pad = core.Any.load(core.OctetString(b"p" * padding).dump())
+    return [
+        cms.CMSAttribute({"type": "2.999.1", "values": [pad]}),
+        cms.CMSAttribute({"type": "content_type", "values": ["data"]}),
+        cms.CMSAttribute(
+            {"type": "signing_time", "values": [cms.Time({"utc_time": synth.SIGNING_TIME})]}
+        ),
+        cms.CMSAttribute({"type": "message_digest", "values": [vs.streebog256(PDF)]}),
+    ]
+
+
+def _signature_with_attributes(attributes) -> tuple[bytes, bytes]:
+    """A synthetic signature whose signed attributes are ``attributes`` in this order, a SET
+    OF left unsorted as a signer may write it, signed with the test key; and the signed SET."""
+    from asn1crypto import cms, parser
+
+    plain = synth.make_signature(PDF)
+    signer = cms.ContentInfo.load(plain)["content"]["signer_infos"][0]
+    body = b"".join(a.dump() for a in attributes)
+    signed = parser.emit(0, 1, 17, body)  # SET OF, as hashed and signed
+    replace = {
+        vs._encoded(signer["signed_attrs"]): parser.emit(2, 1, 0, body),  # [0] IMPLICIT
+        vs._encoded(signer["signature"]): parser.emit(0, 0, 4, synth._sign(signed)),
+    }
+    return _splice(plain, replace), signed
+
+
+@pytest.mark.parametrize("offset", [0, -1], ids=["0x80", "0x7f"])
+def test_unsorted_signed_attributes_whose_length_ends_in_0x80_are_checked_as_carried(offset):
+    """The signed attributes were re-encoded too, and re-encoding sorts a SET OF: the digest
+    was taken over other bytes than the signed ones, a false not_bound."""
+    from asn1crypto import parser
+
+    def signed_set(n: int) -> bytes:
+        return parser.emit(0, 1, 17, b"".join(a.dump() for a in _unsorted_attributes(n)))
+
+    padding = next(n for n in range(100, 600) if _ends_in_0x80(signed_set(n)))
+    sig, signed = _signature_with_attributes(_unsorted_attributes(padding + offset))
+    assert _ends_in_0x80(signed) == (offset == 0)
+    result = vs.verify_detached(PDF, sig)
+    assert (result.content_bound, result.reason) == ("content_bound", None)
+    assert result.signature_valid is True and result.message_digest_match is True
+    assert result.signer_observed["signed_attributes"][0] == "2.999.1"  # order as carried
+    assert_schema_shape(result)
+
+
+def test_asn1crypto_still_re_encodes_a_length_ending_in_0x80():
+    """Documents the library behaviour _encoded exists for; if this fails, revisit it."""
+    from asn1crypto import x509
+
+    der = _padded_certificate_der()
+    with pytest.raises(KeyError, match=re.escape(vs.OID_GOST_2012_256_KEY)):
+        x509.Certificate.load(der).dump()
+    assert vs._encoded(x509.Certificate.load(der)) == der
+    plain = synth.make_certificate().dump()
+    assert vs._encoded(x509.Certificate.load(plain)) == plain == x509.Certificate.load(plain).dump()
+
+
+# ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
 
@@ -558,7 +749,7 @@ def test_cli_prints_json_with_the_verifier_version(name, status, code, capsysbin
     printed = json.loads(capsysbinary.readouterr().out.decode("utf-8"))
     assert exit_code == code
     assert printed["content_bound"] == status
-    assert printed["verifier"] == "law7.verify_sig@0.1.0"
+    assert printed["verifier"] == "law7.verify_sig@0.1.1"
     assert printed["chain_validation"] == "not_performed"
 
 
