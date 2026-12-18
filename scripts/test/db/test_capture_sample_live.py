@@ -167,7 +167,7 @@ def test_served_content_bound_document(conn):
         "observed",
         "base64",
         "law7.verify_sig",
-        "0.1.0",
+        "0.1.1",
         True,
         True,
         True,
@@ -304,7 +304,7 @@ def test_rewrite_is_idempotent_and_a_replaced_pdf_supersedes(conn):
         d=doc,
     ).scalars()
     assert list(bounds) == ["content_bound", "not_bound"]
-    assert store.checked([doc], "law7.verify_sig", "0.1.0") == {doc}
+    assert store.checked([doc], "law7.verify_sig", "0.1.1") == {doc}
 
 
 def test_strata_and_sample_from_the_documents_table(conn):
@@ -325,7 +325,7 @@ def test_strata_and_sample_from_the_documents_table(conn):
     assert store.sample(alloc, "seed") == docs  # reproducible from the seed
     assert {(d.block, d.year) for d in docs} == set(alloc)
     assert all(d.eo_number[:4] == d.block for d in docs)
-    outcomes = store.outcomes([d.document_id for d in docs], "law7.verify_sig", "0.1.0")
+    outcomes = store.outcomes([d.document_id for d in docs], "law7.verify_sig", "0.1.1")
     classes = {"pending", "failed", "content_bound", "not_bound", "not_measured", "not_served"}
     assert set(outcomes) == {d.document_id for d in docs}
     assert {kind for kind, _ in outcomes.values()} <= classes  # earlier runs may be there
@@ -341,7 +341,7 @@ def test_recheck_writes_a_check_by_a_newer_version_from_the_kept_signature(
     store = _store(conn)
     store.write(_record(conn, t.EO_2012, _ok(t.EO_2012), document_id=doc_id, settings=settings))
     doc = t.cs.SampleDocument(doc_id, t.EO_2012, "5000", 2024, 1)
-    monkeypatch.setattr(t.vs, "VERIFIER_VERSION", "0.1.1")
+    monkeypatch.setattr(t.vs, "VERIFIER_VERSION", "0.1.2")
     clock = t.Clock()
     fetcher = t.make_fetcher(clock, t.Session(clock, {}))  # no request may be made
     summary = t.cs.recheck(store, fetcher, settings, [doc], limit=None, log_line=print)
@@ -353,4 +353,4 @@ def test_recheck_writes_a_check_by_a_newer_version_from_the_kept_signature(
         " WHERE p.document_id = CAST(:d AS uuid) ORDER BY c.verifier_version",
         d=doc_id,
     ).all()
-    assert [tuple(v) for v in versions] == [("0.1.0", "content_bound"), ("0.1.1", "content_bound")]
+    assert [tuple(v) for v in versions] == [("0.1.1", "content_bound"), ("0.1.2", "content_bound")]

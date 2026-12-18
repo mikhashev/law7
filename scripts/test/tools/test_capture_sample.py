@@ -297,7 +297,7 @@ def test_served_signature_gives_two_artifacts_and_a_content_bound_check():
     assert check.chain_validation == "not_performed"
     assert check.signer_authority == "observed" and check.signer_observed
     assert vs.allowlist_violations(check.signer_observed) == []
-    assert (check.verifier_id, check.verifier_version) == ("law7.verify_sig", "0.1.0")
+    assert (check.verifier_id, check.verifier_version) == ("law7.verify_sig", "0.1.1")
     assert log["content_bound"] == "content_bound" and log["source_encoding"] == "base64"
 
 
@@ -689,7 +689,7 @@ def test_allocation_refuses_a_minimum_the_sample_cannot_hold():
         cs.allocate(strata_fixture(), 5, 3)
 
 
-def test_capture_order_is_regional_oldest_first_then_federal():
+def test_capture_order_is_rank_first_then_regional_oldest_first_then_federal():
     docs = [
         cs.SampleDocument("a", "0001201900000001", "0001", 2019, 1),
         cs.SampleDocument("b", "5000202400000001", "5000", 2024, 1),
@@ -698,7 +698,90 @@ def test_capture_order_is_regional_oldest_first_then_federal():
         cs.SampleDocument("e", "5000201900000001", "5000", 2019, 1),
     ]
     order = [d.document_id for d in cs.capture_order(docs)]
-    assert order == ["e", "d", "c", "b", "a"]  # 2019 rank 1 across blocks, then rank 2, ...
+    # Rank 1 of every stratum (regional 2019, regional 2024, federal), then rank 2.
+    assert order == ["e", "d", "b", "a", "c"]
+
+
+# Six strata of 2 to 12 documents: regional and federal, three years. Numbers only shape the
+# URIs; every body is synthetic.
+ORDER_STRATA = {
+    ("5000", 2019): 12,
+    ("8900", 2019): 6,
+    ("5000", 2022): 4,
+    ("9200", 2024): 3,
+    ("0001", 2019): 5,
+    ("0001", 2024): 2,
+}
+
+
+def _order_frame():
+    docs, n = [], 0
+    for (block, year), size in ORDER_STRATA.items():
+        for i in range(size):
+            n += 1
+            eo = f"{block}{year}{i:08d}"
+            docs.append(cs.SampleDocument(f"00000000-0000-0000-0000-{n:012d}", eo, block, year, 0))
+    strata = [cs.Stratum(block, year, size) for (block, year), size in ORDER_STRATA.items()]
+    return strata, docs
+
+
+def _not_served_script(docs) -> dict:
+    """Each signature 404 (one attempt), each PDF the synthetic one: one check per document."""
+    script = {}
+    for d in docs:
+        sig_uri, pdf_uri = uris(d.eo_number)
+        script[sig_uri] = [Response(404, b"<html/>")]
+        script[pdf_uri] = [Response(data=PDF_BYTES)]
+    return script
+
+
+@pytest.mark.parametrize("limit", [1, 3, 6, 7])
+def test_a_limited_run_takes_one_document_per_stratum_before_a_second(limit):
+    """Regression (issue #104): the order was (federal, year, rank, block), so a first run
+    of 1,000 documents took only regional 2019-2020 strata."""
+    strata, docs = _order_frame()
+    store = Store(strata, docs)
+    _, alloc, documents = cs.plan(store, 24, 1, "seed")
+    assert len(documents) == 24 and len({d.document_id for d in documents}) == 24
+    clock = Clock()
+    fetcher = make_fetcher(clock, Session(clock, _not_served_script(documents)))
+    summary = cs.run(
+        store, fetcher, cs.Settings(base_url=BASE), documents, limit=limit, log_line=lambda _: None
+    )
+    assert summary["attempted"] == limit
+    by_id = {d.document_id: d for d in documents}
+    taken = [by_id[doc_id] for doc_id, _, _, _ in store.checks]
+    assert len({(d.block, d.year) for d in taken}) == min(limit, len(strata))
+    assert {d.rank for d in taken} == ({1} if limit <= len(strata) else {1, 2})
+    if limit >= 5:  # five regional strata come first inside rank 1, then the federal ones
+        assert {d.year for d in taken} == {2019, 2022, 2024}
+
+
+def test_the_full_run_order_takes_every_sampled_document_exactly_once():
+    """Neighbour of the limit test: resumed in pieces, the run still covers the sample once."""
+    strata, docs = _order_frame()
+    store = Store(strata, docs)
+    _, alloc, documents = cs.plan(store, 24, 1, "seed")
+    assert sum(alloc.values()) == len(documents) == 24
+    ordered = cs.capture_order(documents)
+    assert sorted(d.document_id for d in ordered) == sorted(d.document_id for d in documents)
+    assert ordered == cs.capture_order(list(reversed(documents)))  # total, reproducible
+    clock = Clock()
+    session = Session(clock, _not_served_script(documents))
+    fetcher = make_fetcher(clock, session)
+    settings = cs.Settings(base_url=BASE)
+    attempted = 0
+    for limit in (5, 5, 1, None):
+        attempted += cs.run(
+            store, fetcher, settings, documents, limit=limit, log_line=lambda _: None
+        )["attempted"]
+    assert attempted == 24
+    assert sorted(doc_id for doc_id, _, _, _ in store.checks) == sorted(
+        d.document_id for d in documents
+    )
+    assert len(session.calls) == 2 * 24  # one .sig and one PDF request per document
+    again = cs.run(store, fetcher, settings, documents, limit=None, log_line=print)
+    assert again["attempted"] == 0
 
 
 def test_wilson_interval_known_values():
@@ -791,7 +874,7 @@ def test_report_splits_not_measured_by_reason_with_gost_94_on_its_own_line():
     fetcher = make_fetcher(clock, session)
     cs.run(store, fetcher, cs.Settings(base_url=BASE), documents, limit=None, log_line=print)
     result = cs.report(store, strata, documents)
-    assert result["verifier"] == "law7.verify_sig@0.1.0"
+    assert result["verifier"] == "law7.verify_sig@0.1.1"
     rows = {(r["block"], r["year"]): r for r in result["strata"]}
     assert rows[("5000", 2024)]["content_bound"] == 1
     gost94 = "digest_algorithm_unsupported: GOST R 34.11-94 (1.2.643.2.2.9)"
@@ -824,11 +907,11 @@ def test_recheck_reads_the_kept_signature_by_key_and_fetches_nothing(tmp_path, m
     clock = Clock()
     store, session, settings, documents, fetcher = _captured_with_stores(tmp_path, clock)
     calls = len(session.calls)
-    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.1")  # a newer verifier
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.2")  # a newer verifier
     summary = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=print)
     assert summary == {"candidates": 2, "rechecked": 2, "skipped": 0}
     assert len(session.calls) == calls  # signature and PDF both read from the stores
-    new = [c for _, _, _, c in store.checks if c.verifier_version == "0.1.1"]
+    new = [c for _, _, _, c in store.checks if c.verifier_version == "0.1.2"]
     assert sorted((c.content_bound, c.reason) for c in new) == [
         ("content_bound", None),
         ("not_measured", "digest_algorithm_unsupported"),
@@ -841,7 +924,7 @@ def test_recheck_without_a_kept_pdf_fetches_it_and_needs_the_recorded_hash(tmp_p
     clock = Clock()
     store, session, settings, documents, fetcher = _captured_with_stores(tmp_path, clock)
     settings = cs.Settings(base_url=BASE, sig_store=settings.sig_store)  # PDFs not kept
-    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.1")
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.2")
     _, pdf_uri = uris(EO_2012)
     session.script[pdf_uri] = [Response(data=PDF_BYTES + b"% replaced\n")]  # the file changed
     summary = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=print)
@@ -863,7 +946,7 @@ def test_recheck_refuses_a_tampered_kept_signature(tmp_path, monkeypatch):
     store, session, settings, documents, fetcher = _captured_with_stores(tmp_path, clock)
     for kept in (tmp_path / "keep" / "sig").iterdir():
         kept.write_bytes(kept.read_bytes() + b" ")
-    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.1")
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.2")
     lines = []
     summary = cs.recheck(store, fetcher, settings, documents, limit=None, log_line=lines.append)
     assert summary["rechecked"] == 0 and summary["skipped"] == 2
