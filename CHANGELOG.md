@@ -27,6 +27,7 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Development
 
+- The article-number registry and the checks for migrations 006, 007 and 009 cite the original laws and amendments in the Collection of Legislation of the Russian Federation, with retrieval dates ([issue #189](https://github.com/mikhashev/law7/issues/189)).
 - The rule *Official sources only* covers every country and says what a test may cite (AGENTS.md, CONTRIBUTING.md, the country proposal template); the commit hook and the CI Hygiene job refuse an added line that names a commercial source host listed in `scripts/tools/git-hooks/config.toml` ([#176](https://github.com/mikhashev/law7/issues/176)).
 
 ## [0.1.2] - 2026-12-17

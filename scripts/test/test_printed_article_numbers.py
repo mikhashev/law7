@@ -1,5 +1,8 @@
 """Exercise printed article numbers through all base-code HTML entry points."""
 
+import json
+import re
+from datetime import date
 from importlib import import_module
 from pathlib import Path
 
@@ -54,6 +57,50 @@ def test_verified_title_is_required_before_renumbering_a_flat_heading():
     # Both 8.21 and 8.2.1 are real articles. Their subjects differ.
     article = {"article_number": "8.21", "article_title": "Статья 8.21. Нарушение правил охраны атмосферного воздуха"}
     assert module._verified_flattened_number("KoAP_RF", article) is None
+
+
+@pytest.fixture
+def number_registry():
+    path = Path(module.__file__).with_name("verified_article_numbers.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_verified_numbers_have_dated_official_publications(number_registry):
+    for code, entries in number_registry.items():
+        for raw, rule in entries.items():
+            key = (code, raw)
+            number = rule["number"]
+            assert re.sub(r"[.-]", "", raw) == re.sub(r"[.-]", "", number), key
+            assert rule.get("publications"), key
+            date.fromisoformat(rule["retrieved_at"])
+            for publication in rule["publications"]:
+                assert re.fullmatch(
+                    r"https://www\.szrf\.ru/api/issues/document\?volid=\d+&nd=\d+",
+                    publication["url"],
+                ), key
+                assert publication["locator"].strip(), key
+            # The Collection prints some inserted numbers with a hyphen.
+            locators = [p["locator"].replace("-", ".") for p in rule["publications"]]
+            target = re.compile(rf"(?<![\d.]){re.escape(number)}(?![\d.])")
+            assert any(target.search(loc) for loc in locators), key
+
+
+def test_koap_migration_matches_cited_registry_entries(number_registry):
+    root = Path(__file__).resolve().parents[2]
+    migration = root / "docker/postgres/migrations/009_koap_collapsed_numbers.sql"
+    sql = migration.read_text(encoding="utf-8")
+    corrections = re.findall(
+        r"::uuid, '([\d.]+)', '([\d.]+)', '[a-f0-9]+', '([a-f0-9]+)', (true|false)\)", sql
+    )
+    assert len(corrections) == sql.count("::uuid") > 0
+    for raw, number, body_md5, repealed in corrections:
+        rule = number_registry["KoAP_RF"][raw]
+        assert rule["number"] == number
+        locators = [p["locator"] for p in rule["publications"]]
+        assert any("утрата силы" in loc for loc in locators) == (repealed == "true"), number
+        if repealed == "true":
+            assert rule["body_md5"] == body_md5
+            assert len(locators) >= 2
 
 
 def parse_single_integer_article(code, number):
