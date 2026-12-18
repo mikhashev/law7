@@ -10,6 +10,8 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Changed
 
+- The public backup `law7_backup_20260211_014519` is withdrawn from download until a new archive passes `docker/check-backup.sh`: it also held a table of article numbers taken from a commercial copy of the codes. README.md, docs/SETUP.md and docs/BACKUP_RESTORE.md no longer link it; its name and SHA256 stay for those who have it.
+
 - The base-code import (`scripts/import/import_base_code.py`) settles an article number from official data only: the page it imports, the neighbouring articles and `scripts/import/verified_article_numbers.json`. A whole number that its neighbours contradict and that data cannot settle is kept as the official page prints it and logged as `Ambiguous article number`; before, the import could store the number a commercial copy of the code listed instead. Articles already stored change only when a code is re-imported ([#176](https://github.com/mikhashev/law7/issues/176)).
 
 ### Removed

@@ -29,8 +29,11 @@ The MCP server reads from a local PostgreSQL database, so set up PostgreSQL and 
 The public database backup is a frozen [snapshot](GLOSSARY.md) of the Russian corpus (`Phase 1`).
 It has not been synced since; see [SCOPE.md](SCOPE.md) for its date and contents.
 
-- **Database backup:** [Download (218 MB)](https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing): `law7_backup_20260211_014519.tar.gz`
-- **SHA256:** `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`
+The public backup is **withdrawn** while a new one is prepared: the 2026-02-11 archive also held a table of article numbers taken from a commercial copy of the codes, which migration 015 removes (pull request [#191](https://github.com/mikhashev/law7/pull/191)). A new archive will be published here once it passes `docker/check-backup.sh`, which includes the personal data guard.
+
+If you already have the withdrawn archive, it is `law7_backup_20260211_014519.tar.gz` with
+SHA256 `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`; restore it as below and
+apply the post-restore migrations, 015 included.
 
 The SHA256 identifies the raw `.tar.gz` archive as distributed, **before** any local migration
 is applied. Check it after downloading:
@@ -42,7 +45,10 @@ shasum -a 256 law7_backup_20260211_014519.tar.gz    # macOS
 
 `docker/check-backup.sh` checks a whole archive (see [BACKUP_RESTORE.md](BACKUP_RESTORE.md#verifying-backups)).
 
-You can also build the database yourself from the official sources (Option B below).
+Without the archive, build the database yourself from the official sources (Option B below).
+The base-code import is still being repaired (issues
+[#182](https://github.com/mikhashev/law7/issues/182) and
+[#188](https://github.com/mikhashev/law7/issues/188)), so some codes may come out incomplete.
 
 ## 2. Install
 
@@ -51,8 +57,8 @@ You can also build the database yourself from the official sources (Option B bel
 Skip the data sync and restore the pre-built database:
 
 ```bash
-# 1. Download the backup (218 MB) and place the .tar.gz in docker/backups/
-#    https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing
+# 1. Place the backup .tar.gz in docker/backups/ (the public download is withdrawn
+#    for now; see "1. Get the data" above)
 
 # 2. Configure credentials (keep root .env and docker/.env passwords in sync)
 cp .env.example .env

@@ -38,20 +38,22 @@ See [SCOPE.md](SCOPE.md) for the authoritative measured counts (documents, annot
 
 ## Quick Start: Download Latest Backup
 
-### Public Backup Available
+### Public Backup Withdrawn
 
-The latest backup is available for download:
+The public backup is **withdrawn** while a new one is prepared: the 2026-02-11 archive also held a table of article numbers taken from a commercial copy of the codes, which migration 015 removes (pull request [#191](https://github.com/mikhashev/law7/pull/191)). A new archive will be published here once it passes `docker/check-backup.sh`, which includes the personal data guard.
+
+The withdrawn archive, for those who already have it:
 
 | Property | Value |
 |----------|-------|
-| **Download** | [law7_backup_20260211_014519.tar.gz](https://drive.google.com/file/d/1DPLpFpuwUZbLZEGo2TxnCAcLRdb2V1aD/view?usp=sharing) |
+| **File** | `law7_backup_20260211_014519.tar.gz` (no longer downloadable) |
 | **Size** | 218 MB |
 | **SHA256** | `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2` |
 
 ### Quick Restore (5 minutes)
 
 ```bash
-# 1. Download backup from link above
+# 1. Place a backup archive you have in docker/backups/ (the public download is withdrawn)
 # 2. Clone repository and configure credentials (keep root .env and docker/.env passwords in sync)
 git clone https://github.com/mikhashev/law7
 cd law7
