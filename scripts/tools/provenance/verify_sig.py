@@ -235,6 +235,9 @@ def _encoded(value) -> bytes:
     attributes it sorts the SET OF, which can change the signed bytes. Here the header of an
     untagged or implicitly tagged value is rebuilt from its tag and the length of its
     contents as parsed; nothing is re-encoded.
+
+    Call it before any ``dump()`` on the same value: once ``dump()`` has re-encoded a value,
+    its ``contents`` are the re-encoded bytes, and this returns those instead of the original.
     """
     return parser.emit(value.class_, value.method, value.tag, value.contents)
 
