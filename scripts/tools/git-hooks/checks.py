@@ -18,9 +18,11 @@ diff is also refused when it adds or changes a signature, certificate or key fil
 by name ([signature_files] in config.toml), and when its added binary files or the
 base64, PEM or hex blocks of its added lines contain the DER encoding of an object
 identifier listed under [binary] (certificate attributes that hold a personal
-identifier). Commit messages are checked in addition for Cyrillic, a bare #N
-reference and the Conventional Commits header; a long body and a quoted person only
-warn. With --style-warnings (CI, a pull request from a fork)
+identifier). A diff is refused, too, when a line it adds outside the allowed files
+names a host of a commercial copy of legal texts ([sources] in config.toml): legal
+data comes from official publications only. Commit messages are checked in addition
+for Cyrillic, a bare #N reference and the Conventional Commits header; a long body
+and a quoted person only warn. With --style-warnings (CI, a pull request from a fork)
 those style rules warn too, and only private data refuses (see STYLE_RULES).
 
 Everything specific to a project lives in config.toml next to this file (or the
@@ -40,6 +42,7 @@ import base64
 import binascii
 import enum
 import fnmatch
+import functools
 import ipaddress
 import os
 import re
@@ -74,6 +77,9 @@ class Config:
     refuse_oids: tuple[tuple[str, str], ...] = ()
     signature_file_globs: tuple[str, ...] = ()
     signature_file_allow: tuple[str, ...] = ()
+    source_refuse_hosts: tuple[str, ...] = ()
+    source_check_globs: tuple[str, ...] = ()
+    source_allow_globs: tuple[str, ...] = ()
 
 
 def _lower_set(values: Iterable[str]) -> frozenset[str]:
@@ -87,6 +93,7 @@ def load_config(path: Path | None = None) -> Config:
     email = raw.get("email", {})
     denylist = raw.get("denylist", {})
     message = raw.get("message", {})
+    sources = raw.get("sources", {})
     return Config(
         email_allow=_lower_set(email.get("allow", [])),
         email_allow_domains=_lower_set(email.get("allow_domains", [])),
@@ -101,6 +108,9 @@ def load_config(path: Path | None = None) -> Config:
         refuse_oids=tuple(sorted(raw.get("binary", {}).get("refuse_oids", {}).items())),
         signature_file_globs=tuple(raw.get("signature_files", {}).get("refuse", [])),
         signature_file_allow=tuple(raw.get("signature_files", {}).get("allow", [])),
+        source_refuse_hosts=tuple(h.strip().lower() for h in sources.get("refuse_hosts", [])),
+        source_check_globs=tuple(sources.get("check", [])),
+        source_allow_globs=tuple(sources.get("allow", [])),
     )
 
 
@@ -211,6 +221,8 @@ class Finding:
         not shown at all: even three letters of it can identify a person."""
         if self.kind in HIDDEN_KINDS:
             return f"{self.where}: {self.kind}"
+        if self.kind in SHOWN_KINDS:
+            return f"{self.where}: {self.kind} {self.value}"
         return f"{self.where}: {self.kind} {mask(self.value)}"
 
 
@@ -227,8 +239,11 @@ Detector = Callable[[str, Context], Iterable[tuple[str, str]]]
 DENYLISTED = "denylist entry"
 HOME = "home path with a user name"
 QUOTED_PERSON = "quoted person"
+COMMERCIAL_HOST = "commercial source host"
 # Kinds whose value is a name: reported by kind and place only, never by letters.
 HIDDEN_KINDS = frozenset({DENYLISTED, HOME, QUOTED_PERSON})
+# Kinds whose value is public and configured (a host name): printed in full.
+SHOWN_KINDS = frozenset({COMMERCIAL_HOST})
 
 
 def mask(value: str) -> str:
@@ -471,6 +486,47 @@ def scan_text(
     return scan_lines(numbered, ctx, detectors)
 
 
+# -------------------------------------------------------------------------- sources
+
+
+@functools.lru_cache(maxsize=None)
+def _host_pattern(hosts: tuple[str, ...]) -> re.Pattern[str] | None:
+    """A configured host as a whole host name, its subdomains included: a letter, digit or
+    hyphen before it, or a further label after it, makes another host."""
+    if not hosts:
+        return None
+    names = "|".join(re.escape(h) for h in sorted(hosts, key=len, reverse=True))
+    return re.compile(r"(?i)(?<![\w-])(?:" + names + r")(?![\w-]|\.[\w-])")
+
+
+def find_commercial_hosts(line: str, ctx: Context) -> Iterable[tuple[str, str]]:
+    """A host of [sources] refuse_hosts, named anywhere in the line (URL or bare)."""
+    pattern = _host_pattern(ctx.config.source_refuse_hosts)
+    if pattern is None:
+        return
+    for m in pattern.finditer(line):
+        yield COMMERCIAL_HOST, m.group(0).lower()
+
+
+def _matches(path: str, globs: Sequence[str]) -> bool:
+    return any(fnmatch.fnmatchcase(path, g) for g in globs)
+
+
+def sources_checked(path: str, config: Config) -> bool:
+    """True for a file whose added lines may not name a commercial source host."""
+    if is_skipped(path, config) or _matches(path, config.source_allow_globs):
+        return False
+    return _matches(path, config.source_check_globs)
+
+
+def source_findings(path: str, lines: Iterable[tuple[int, str]], ctx: Context) -> list[Finding]:
+    """Commercial source hosts in `(line number, text)` of `path`, when the path is checked."""
+    if not sources_checked(path, ctx.config):
+        return []
+    numbered = ((f"{path}:{n}", text) for n, text in lines)
+    return scan_lines(numbered, ctx, (find_commercial_hosts,))
+
+
 # ----------------------------------------------------------------------------- diff
 
 
@@ -572,9 +628,10 @@ def scan_diff(
     read_file: Callable[[str], bytes | None] | None = None,
 ) -> list[Finding]:
     """Findings in the paths a unified diff creates and in the lines it adds, skipped
-    files left out; and certificate identifiers in the added lines and, through
-    `read_file`, in the added binary files. The skip list does not apply to the
-    identifier search: a raw fixture is exactly where a real certificate would go."""
+    files left out; commercial source hosts in the added lines of checked files; and
+    certificate identifiers in the added lines and, through `read_file`, in the added
+    binary files. The skip list does not apply to the identifier search: a raw fixture
+    is exactly where a real certificate would go."""
     paths = (
         (f"{path} (file name)", path)
         for path in new_paths(diff)
@@ -586,6 +643,12 @@ def scan_diff(
         if path != "/dev/null" and not is_skipped(path, ctx.config)
     )
     found = scan_lines(paths, ctx, detectors) + scan_lines(lines, ctx, detectors)
+    per_path: dict[str, list[tuple[int, str]]] = {}
+    for path, number, text in added_lines(diff):
+        if path != "/dev/null":
+            per_path.setdefault(path, []).append((number, text))
+    for path, numbered in per_path.items():
+        found += source_findings(path, numbered, ctx)
     per_file: dict[str, list[str]] = {}
     for path, _, text in added_lines(diff):
         if path != "/dev/null":
@@ -882,11 +945,22 @@ def run_diff(args: argparse.Namespace, ctx: Context) -> int:
     staged = args.staged or args.source is None
     diff = staged_diff() if staged else _read(args.source)
     found = scan_diff(diff, ctx, read_file=staged_file if staged else work_tree_file)
-    if found:
+    hosts = [f for f in found if f.kind == COMMERCIAL_HOST]
+    private = [f for f in found if f.kind != COMMERCIAL_HOST]
+    if private:
         _print_findings(
             "private-data check: refused - the change adds what must not be public:",
-            [f.masked() for f in found],
+            [f.masked() for f in private],
             _private_hint(),
+        )
+    if hosts:
+        _print_findings(
+            "official-sources check: refused - the change names a commercial copy of legal"
+            " texts:",
+            [f.masked() for f in hosts],
+            "Legal data, and what decides how it is stored, come from official publications\n"
+            '  only (AGENTS.md, "Official sources only"). A test cites the public authority\'s\n'
+            f"  own URL. Files that explain the rule are listed under [sources] allow. {ESCAPE}",
         )
     return 1 if found else 0
 

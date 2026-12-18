@@ -411,6 +411,7 @@ def test_the_tracked_tree_passes_as_if_added_today():
             continue
         lines = data.decode("utf-8", errors="replace").splitlines()
         found += checks.scan_lines(((f"{path}:{n}", t) for n, t in enumerate(lines, 1)), ctx())
+        found += checks.source_findings(path, enumerate(lines, 1), ctx())
     assert [f.masked() for f in found] == []
 
 
@@ -674,3 +675,122 @@ def test_key_and_certificate_container_files_are_refused_by_name(ext):
     # a name that only contains the extension passes
     other = "docs/pem-notes.md"
     assert checks.signature_file_findings(other, ctx()) == []
+
+
+# --------------------------------------------- commercial source hosts (issue #176)
+
+# Assembled at run time: written out, this file would be refused by the check it tests.
+HOST = "consultant" + ".ru"
+ISSUE_HOSTS = [name + ".ru" for name in ("consultant", "garant", "kodeks", "cntd", "pravo")]
+IMPORT_FILE = "scripts/import/import_example.py"
+
+
+def host_findings(path, *lines):
+    return [(f.kind, f.value) for f in checks.scan_diff(diff_of(path, *lines), ctx())]
+
+
+def test_a_commercial_host_in_import_code_is_refused():
+    line = 'url = f"https://www.' + HOST + '/document/{doc_id}/"'
+    assert host_findings(IMPORT_FILE, line) == [(checks.COMMERCIAL_HOST, HOST)]
+
+
+def test_the_hosts_of_the_issue_are_configured_and_each_is_refused():
+    assert set(ISSUE_HOSTS) <= set(CONFIG.source_refuse_hosts)
+    for host in CONFIG.source_refuse_hosts:
+        for line in (
+            host,
+            "https://" + host + "/x",
+            "https://base." + host + "/",
+            host.upper() + ".",
+        ):
+            assert host_findings(IMPORT_FILE, line) == [(checks.COMMERCIAL_HOST, host)], line
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "docs/GLOSSARY.md",
+        "docs/RESEARCH_SIMILAR_PROJECTS.md",
+        "docs/archive/AI_WORKFLOW.md",
+        "scripts/tools/git-hooks/config.toml",
+    ],
+)
+def test_the_documents_that_explain_the_rule_may_name_a_host(path):
+    assert host_findings(path, "never from commercial copies such as " + HOST) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/DATA_PIPELINE.md",
+        "README.md",
+        "CHANGELOG.md",
+        "src/tools/get-law.ts",
+        "docs/archive.md",
+    ],
+)
+def test_other_files_are_checked(path):
+    assert host_findings(path, "see https://" + HOST + "/") == [(checks.COMMERCIAL_HOST, HOST)]
+
+
+@pytest.mark.parametrize("path", ["scripts/test/test_example.py", "src/test/tools/example.test.ts"])
+def test_a_test_cites_the_authority_not_the_commercial_host(path):
+    # The oracle rule: a copy a public authority publishes is cited by the authority's URL.
+    assert host_findings(path, "// https://www." + HOST + "/document/x/") == [
+        (checks.COMMERCIAL_HOST, HOST)
+    ]
+    authority = "// ConsultantPlus print on the authority's site: https://sfr.gov.ru/files/x.pdf"
+    assert host_findings(path, authority) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "not" + HOST + ".example",
+        "not" + HOST,
+        HOST + ".example",
+        "x-" + HOST,
+        HOST.replace(".", "_"),
+        "the consultant said so; Consultant and ConsultantPlus are words, not hosts",
+        "http://pravo.gov.ru/ and http://publication.pravo.gov.ru/api",
+        "garantiya, kodeks and pravo are words too",
+    ],
+)
+def test_lookalikes_and_words_pass(line):
+    assert host_findings(IMPORT_FILE, line) == []
+
+
+def test_raw_official_fixtures_are_skipped_as_for_private_data():
+    path = "scripts/test/fixtures/official/act.html"
+    assert host_findings(path, '<a href="https://' + HOST + '/">') == []
+
+
+def test_a_host_finding_names_the_host_in_full():
+    found = checks.scan_diff(diff_of(IMPORT_FILE, "ok", "see " + HOST, start=4), ctx())
+    assert [f.masked() for f in found] == [f"{IMPORT_FILE}:5: commercial source host {HOST}"]
+
+
+def test_the_text_check_of_an_issue_draft_does_not_refuse_a_host():
+    # Issues and pull requests discuss the rule; only the tracked files obey it.
+    assert checks.scan_text("Remove " + HOST + " from the import.", ctx()) == []
+
+
+def test_the_engine_holds_no_host():
+    source = (HOOKS / "checks.py").read_text(encoding="utf-8").lower()
+    for host in CONFIG.source_refuse_hosts:
+        assert host not in source, host
+
+
+def test_the_cli_refuses_a_host_with_its_own_message(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(CONFIG.denylist_env, str(tmp_path / "absent.txt"))
+    bad = tmp_path / "bad.diff"
+    bad.write_text(diff_of(IMPORT_FILE, "fetch(" + HOST + ")"), encoding="utf-8")
+    assert checks.main(["diff", str(bad)]) == 1
+    said = capsys.readouterr().err
+    assert "official-sources check: refused" in said
+    assert "private-data check" not in said
+    good = tmp_path / "good.diff"
+    good.write_text(diff_of("AGENTS.md", "never " + HOST), encoding="utf-8")
+    assert checks.main(["diff", str(good)]) == 0

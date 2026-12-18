@@ -16,10 +16,8 @@ SUDRF (ГАС РФ "Правосудие") has strict access restrictions:
 3. **Production Recommendations**:
    - Run from Russian server (Yandex Cloud, Selectel)
    - Use undetected-chromedriver or selenium-stealth
-   - Consider commercial APIs: parser-api.com/sudrf
 
 Alternative approaches:
-- Commercial APIs: parser-api.com, api-assist.com
 - Regional court portals (less restricted)
 - Official institutional access
 

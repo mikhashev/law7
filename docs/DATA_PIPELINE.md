@@ -31,9 +31,12 @@ The Law7 data pipeline uses only official Russian government sources for legal d
 - Procedural codes (arbitration, civil procedure, criminal procedure)
 - Used for importing APK_RF, GPK_RF, UPK_RF codes
 
+**The rule, for every country:** legal data, and anything that decides how it is stored (article numbers, article boundaries, dates), comes only from the jurisdiction's official publications, never from a commercial or aggregator copy, not even to resolve an ambiguity. What a test may cite, and the commit-hook check that refuses commercial hosts, are under *Official Sources* in [CONTRIBUTING.md](../CONTRIBUTING.md#official-sources).
+
 ### Data Quality & Provenance Status
 
 - Documents are fetched only from official Russian government portals (`publication.pravo.gov.ru`, `kremlin.ru`, `government.ru`, plus ministry/court scrapers where configured).
+- Article numbers of the base codes are settled from official data only: the imported page, its neighbouring articles and `scripts/import/verified_article_numbers.json`. A whole number that its neighbours contradict and that this data cannot settle is kept as printed and logged as `Ambiguous article number` (issue #176); the import no longer asks a commercial copy.
 - `text_hash` on `document_content`, `code_article_versions`, and `court_decisions` is an MD5 of the stored extracted text for local change detection — **not** a cryptographic hash of the official source artifact.
 - Source artifact SHA-256 hashing, detached `.sig` capture, signed manifests, and automated amendment consolidation are planned for Stages 3–5 (see [SCOPE.md](SCOPE.md) and [ROADMAP.md](ROADMAP.md)).
 
@@ -554,7 +557,6 @@ State Automated System "Justice" (ГАС РФ "Правосудие").
 | Approach | Description | Complexity |
 |----------|-------------|------------|
 | **Russian Server** | Run scraper from Russian VPS/proxy | Medium |
-| **Commercial API** | parser-api.com/sudrf, api-assist.com/api/sudrf | Low |
 | **Regional Portals** | Use individual court websites (less restricted) | Medium |
 | **Official Access** | Institutional API access from SUDRF | High |
 
