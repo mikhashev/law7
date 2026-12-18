@@ -111,12 +111,13 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 
 You need Node.js 22.12+, Docker with Compose v2, and an MCP client (the last line uses the
 Claude Code CLI). Python is needed only to build the data yourself (see
-[docs/SETUP.md](docs/SETUP.md)). After cloning, download the public snapshot into
-`docker/backups/` (link and SHA256 in [docs/SETUP.md](docs/SETUP.md#1-get-the-data)).
+[docs/SETUP.md](docs/SETUP.md)). The public snapshot is withdrawn while a new one is
+prepared ([docs/SETUP.md](docs/SETUP.md#1-get-the-data)); with an archive you already have,
+place it in `docker/backups/` and restore it as below.
 
 ```bash
 git clone https://github.com/mikhashev/law7 && cd law7
-# download the snapshot into docker/backups/ now
+# place a backup archive in docker/backups/ (public download withdrawn for now)
 cp .env.example .env && cp docker/.env.example docker/.env
 # set the same DB_PASSWORD in .env and docker/.env before starting the database
 cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20260211_014519 && cd ..
