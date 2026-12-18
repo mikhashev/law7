@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, CData, NavigableString
 from sqlalchemy import text
 
 from scripts.core.db import get_db_connection
@@ -323,8 +323,16 @@ KNOWN_ARTICLE_COUNTS = {
 }
 
 # Acceptable deviation from expected count (percentage)
-# Below this threshold triggers warnings (severe parsing issues)
-ACCEPTABLE_COUNT_DEVIATION = 0.50  # 50% of expected count (warn only if missing half or more)
+# An import that parses fewer articles than this share of the expected count is refused
+# and nothing is saved (issue #171); a count between the threshold and the expected count
+# only warns.
+ACCEPTABLE_COUNT_DEVIATION = 0.50  # 50% of expected count
+
+
+def article_count_threshold(code_id: str) -> int:
+    """The fewest articles an import of code_id may parse; 0 when no count is known."""
+    expected_min = KNOWN_ARTICLE_COUNTS.get(code_id)
+    return int(expected_min * ACCEPTABLE_COUNT_DEVIATION) if expected_min else 0
 
 
 def validate_article_count(code_id: str, article_count: int) -> List[str]:
@@ -348,7 +356,7 @@ def validate_article_count(code_id: str, article_count: int) -> List[str]:
         # No expected count for this code
         return warnings
 
-    threshold = int(expected_min * ACCEPTABLE_COUNT_DEVIATION)
+    threshold = article_count_threshold(code_id)
 
     if article_count < threshold:
         warnings.append(
@@ -1088,8 +1096,16 @@ def validate_and_correct_article_number(
     return corrected, warnings
 
 
+# Site navigation inside the text container: government.ru ends every page of a code with
+# <div class="show-more-layer"><a class="show-more">Следующая</a></div>, which the parsers
+# would otherwise read as one more paragraph of the open article.
+_NAVIGATION_SELECTOR = "div.show-more-layer"
+
+
 def _parse_code_html(html: str) -> BeautifulSoup:
     soup = BeautifulSoup(html, "html.parser")
+    for navigation in soup.select(_NAVIGATION_SELECTOR):
+        navigation.decompose()
     for sup in soup.find_all("sup"):
         suffix = sup.get_text(strip=True)
         if not re.fullmatch(r"\d+(?:[.-]\d+)*", suffix):
@@ -1106,7 +1122,81 @@ def _parse_code_html(html: str) -> BeautifulSoup:
         if re.fullmatch(r"\s*Статья\s+\d+(?:[.-]\d+)*", "".join(before), re.I):
             sup.insert_before(".")
             heading["data-law7-printed-number"] = "true"
+        elif re.fullmatch(r"\s*\d+", "".join(before)) and _text_after(heading, sup).startswith("."):
+            # A part number printed as 3<sup>1</sup>. is part 3.1, not part 31 (issue #170).
+            sup.insert_before(".")
     return soup
+
+
+def _text_after(block, tag) -> str:
+    """The text of block that follows tag, without leading whitespace."""
+    inside = {id(node) for node in tag.strings}
+    after, seen = [], False
+    for node in block.strings:
+        if id(node) in inside:
+            seen = True
+        elif seen:
+            after.append(node)
+            if "".join(after).strip():
+                break
+    return "".join(after).lstrip()
+
+
+# Elements the base-code parsers read as one block of text.
+_BLOCK_TAGS = ["h3", "h4", "p", "div"]
+
+_ARTICLE_HEADING = re.compile(r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", re.IGNORECASE)
+
+
+def _is_container(element) -> bool:
+    """
+    Whether element holds other blocks.
+
+    kremlin.ru puts every paragraph of a page in one unnamed <div>. Its text is the whole page
+    run together, so only blocks without block children are read (issue #171).
+    """
+    return element.find(_BLOCK_TAGS) is not None
+
+
+def _block_text(element) -> str:
+    if element.string and element.string.strip():
+        return element.string.strip()
+    return element.get_text().strip()
+
+
+def _heading_parts(element, text: str) -> Tuple[str, List[str]]:
+    """
+    Split a block at its line breaks when it may hold a heading.
+
+    In <p>Статья 1. Заголовок<br/>Текст</p> the heading is only the text before the first
+    <br>; the rest is body text (issue #171). A block without <br> is returned whole.
+    """
+    if element.find("br") is None:
+        return text, []
+    lines, current = [], []
+    for node in element.descendants:
+        if getattr(node, "name", None) == "br":
+            lines.append("".join(current))
+            current = []
+        elif type(node) in (NavigableString, CData):  # the strings get_text() reads
+            current.append(str(node))
+    lines.append("".join(current))
+    lines = [line.strip() for line in lines if line.strip()]
+    return (lines[0], lines[1:]) if lines else ("", [])
+
+
+def _is_flattened_subpart(number: int, expected: int) -> bool:
+    """
+    Whether a part number is a superscript part printed without its superscript.
+
+    kremlin.ru prints part 3^1 as "31." and 3^10 as "310.": the digits of the previous or
+    the expected part followed by more digits.
+    """
+    digits = str(number)
+    return any(
+        base >= 1 and len(digits) > len(str(base)) and digits.startswith(str(base))
+        for base in (expected - 1, expected)
+    )
 
 
 @lru_cache(maxsize=1)
@@ -1286,6 +1376,40 @@ class BaseCodeImporter:
             }
         )
         self._expected_paragraph_num = 1
+        # Anomalies of the current parse, returned with its articles (issues #170, #171).
+        self._numbering_gaps: List[Dict[str, Any]] = []
+        self._headings_without_body: List[str] = []
+
+    def _start_parse(self) -> None:
+        self._numbering_gaps = []
+        self._headings_without_body = []
+
+    def _parse_anomalies(self) -> Dict[str, Any]:
+        return {
+            "numbering_gaps": list(self._numbering_gaps),
+            "headings_without_body": list(self._headings_without_body),
+        }
+
+    def _finish_article(
+        self, article: Dict[str, Any], paragraphs: List[str], code_id: str, source: str
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Join an article's paragraphs, or skip a heading without body.
+
+        All three parsers treat an article heading followed by no body text the same way: the
+        article is not returned, a warning is logged, and its raw number is listed under
+        "headings_without_body" in the parse result. An empty text could not be saved anyway
+        (_prepare_base_article_rows refuses it).
+        """
+        if not paragraphs:
+            self._headings_without_body.append(article["article_number"])
+            logger.warning(
+                f"[{code_id}] {source}: heading without body, article "
+                f"{article['article_number']} skipped: {article['article_title'][:100]!r}"
+            )
+            return None
+        article["article_text"] = "\n\n".join(paragraphs)
+        return article
 
     def _is_valid_article_content(
         self,
@@ -1309,12 +1433,8 @@ class BaseCodeImporter:
 
         text = text.strip()
 
-        # Length checks
-        if len(text) < 10:
-            return False, f"too_short_{len(text)}_chars"
-
-        if len(text) > 5000:
-            return False, f"too_long_{len(text)}_chars"
+        # No length limit: a body paragraph of 9 or of 20,000 characters is article text
+        # (issue #171). The parsers call this only for text inside an article.
 
         # Section/chapter headers (already filtered in existing code)
         if text.startswith(("Раздел", "Глава", "Подраздел")):
@@ -1416,9 +1536,9 @@ class BaseCodeImporter:
                 f"[{source}] Cleaned embedded UI from '{original_text[:50]}...' "
                 f"(article: {article_number})"
             )
-            # After cleaning, check if there's still meaningful content
-            if len(text.strip()) < 10:
-                return False, "cleaned_too_short"
+            # After cleaning, check if anything but UI text was there
+            if not re.search(r"\w", text):
+                return False, "cleaned_empty"
 
         # UI noise patterns to filter (standalone UI elements)
         ui_patterns = [
@@ -1587,6 +1707,7 @@ class BaseCodeImporter:
             Dictionary with articles list
         """
         pages = [html] if isinstance(html, str) else html
+        self._start_parse()
         # Phase 1: Parse all pages to get raw articles (no validation yet)
         all_raw_articles = []
         current_article = None
@@ -1599,17 +1720,24 @@ class BaseCodeImporter:
             all_raw_articles.extend(raw_articles)
 
         # Flush final article if exists
-        if current_article and current_paragraphs:
-            current_article["article_text"] = "\n\n".join(current_paragraphs)
-            all_raw_articles.append(current_article)
+        if current_article:
+            finished = self._finish_article(current_article, current_paragraphs, code_id, "kremlin")
+            if finished:
+                all_raw_articles.append(finished)
 
         logger.info(f"Parsed {len(all_raw_articles)} raw articles from {len(pages)} pages")
+        if self._numbering_gaps:
+            logger.warning(
+                f"[{code_id}] kremlin: {len(self._numbering_gaps)} numbering gaps, "
+                f"every paragraph kept: {self._numbering_gaps[:10]}"
+            )
 
         articles = self._validate_and_correct_articles(all_raw_articles, code_id, source="kremlin")
         return {
             "code_id": code_id,
             "articles": articles,
             "source": "kremlin.ru",
+            **self._parse_anomalies(),
         }
 
     def _parse_raw_articles_from_page(
@@ -1645,9 +1773,6 @@ class BaseCodeImporter:
         if current_paragraphs is None:
             current_paragraphs = []
 
-        # Track processed elements to avoid processing nested elements multiple times
-        processed = set()
-
         # CRITICAL: kremlin.ru has content in <div class="reader_act_body">
         # We must ONLY process elements within these divs to avoid picking up UI noise
         act_body_divs = soup.find_all("div", class_="reader_act_body")
@@ -1657,36 +1782,26 @@ class BaseCodeImporter:
             # Return empty list with current state preserved
             return [], current_article, current_paragraphs
 
-        # Find all text elements within reader_act_body divs
-        # Only process leaf elements (not nested within other processed elements)
+        # Read only leaf blocks. Every paragraph of a kremlin.ru page sits in one unnamed
+        # container <div>; read as a block, that container would repeat the whole page
+        # inside the open article, or turn the page into one heading (issue #171).
         for act_body in act_body_divs:
             for element in act_body.find_all(["h4", "p", "div"]):
-                # Skip if this element or any of its parents have been processed
-                should_skip = False
-                for parent in element.parents:
-                    if parent in processed:
-                        should_skip = True
-                        break
-                if should_skip:
+                if _is_container(element):
                     continue
 
-                # Get text - use .string for elements with only direct text
-                # This prevents concatenation from nested elements
-                if element.string and element.string.strip():
-                    text = element.string.strip()
-                else:
-                    text = element.get_text().strip()
-
-                # Check if this is an article header
-                article_match = re.match(
-                    r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", text, re.IGNORECASE
-                )
+                text = _block_text(element)
+                heading_text, body_lines = _heading_parts(element, text)
+                article_match = _ARTICLE_HEADING.match(heading_text)
 
                 if article_match:
                     # Save previous article if exists
-                    if current_article and current_paragraphs:
-                        current_article["article_text"] = "\n\n".join(current_paragraphs)
-                        raw_articles.append(current_article)
+                    if current_article:
+                        finished = self._finish_article(
+                            current_article, current_paragraphs, code_id, "kremlin"
+                        )
+                        if finished:
+                            raw_articles.append(finished)
 
                     # Start new article (keep raw number for now)
                     article_number = article_match.group(1)  # Preserve original format
@@ -1701,86 +1816,59 @@ class BaseCodeImporter:
                     current_paragraphs = []
                     # Reset paragraph counter for new article
                     self._expected_paragraph_num = 1
-                    processed.add(element)
+                    for line in body_lines:
+                        self._add_kremlin_paragraph(line, current_article, current_paragraphs)
 
                 elif current_article and text:
-                    # Check if this is a numbered paragraph (starts with number and period)
-                    paragraph_match = re.match(r"^(\d+)\.\s*(.+)$", text)
-
-                    if paragraph_match:
-                        para_num = int(paragraph_match.group(1))
-
-                        # Numbered legal provisions may end with an amendment note.
-                        # Only an explicit structural label identifies a section heading.
-                        if re.match(r"^(?:Раздел|Подраздел|Глава|§)\s+[0-9IVX]+(?:[.\s]|$)",
-                                    paragraph_match.group(2), re.IGNORECASE):
-                            processed.add(element)
-                            continue
-
-                        # THEN: Do sequential validation
-                        # Check if this is the expected next number or a valid sub-item
-                        if para_num < self._expected_paragraph_num:
-                            # Number is less than expected - could be duplicate or reordering
-                            # Accept it but don't change expected counter
-                            logger.debug(
-                                f"[kremlin] Paragraph {para_num} < expected {self._expected_paragraph_num}, accepting"
-                            )
-                            current_paragraphs.append(text)
-                        elif para_num == self._expected_paragraph_num:
-                            # Exact match - perfect sequence
-                            current_paragraphs.append(text)
-                            self._expected_paragraph_num = para_num + 1
-                        elif para_num > self._expected_paragraph_num:
-                            # Number is higher than expected - check if it's a valid sub-item
-                            # Sub-items are encoded as: base * 10 + sub_num (e.g., 2.1 = 21, 4.2 = 42)
-                            # The sub-item could be of the expected number OR the previous base number
-                            # Example: after 2 (expected=3), we might see 21 (sub-item of 2)
-
-                            # Check if it's a sub-item of the expected number
-                            expected_base = self._expected_paragraph_num * 10
-                            if para_num >= expected_base and para_num < expected_base + 10:
-                                # Valid sub-item of expected number
-                                logger.debug(
-                                    f"[kremlin] Sub-item detected: {para_num} (expected {self._expected_paragraph_num}, representing {self._expected_paragraph_num}.{para_num % 10})"
-                                )
-                                current_paragraphs.append(text)
-                                # Don't update expected counter - main sequence continues
-                            # Check if it's a sub-item of the previous base number (expected - 1)
-                            elif self._expected_paragraph_num > 1:
-                                prev_base = (self._expected_paragraph_num - 1) * 10
-                                if para_num >= prev_base and para_num < prev_base + 10:
-                                    # Valid sub-item of previous base number
-                                    logger.debug(
-                                        f"[kremlin] Sub-item detected: {para_num} (of prev {self._expected_paragraph_num - 1}, representing {self._expected_paragraph_num - 1}.{para_num % 10})"
-                                    )
-                                    current_paragraphs.append(text)
-                                    # Don't update expected counter - main sequence continues
-                                else:
-                                    # Not a sub-item - section header
-                                    logger.debug(
-                                        f"[kremlin] Filtered section header '{text[:50]}...' "
-                                        f"(got {para_num}, expected {self._expected_paragraph_num})"
-                                    )
-                                    processed.add(element)
-                                    continue
-                            else:
-                                # Not a sub-item - section header
-                                logger.debug(
-                                    f"[kremlin] Filtered section header '{text[:50]}...' "
-                                    f"(got {para_num}, expected {self._expected_paragraph_num})"
-                                )
-                                processed.add(element)
-                                continue
-                    else:
-                        # Use helper function to filter UI noise
-                        is_valid, filter_reason = self._is_valid_article_content(
-                            text, "kremlin", current_article.get("article_number")
-                        )
-                        if is_valid:
-                            current_paragraphs.append(text)
+                    self._add_kremlin_paragraph(text, current_article, current_paragraphs)
 
         # Return RAW articles (no validation yet) and current state
         return raw_articles, current_article, current_paragraphs
+
+    def _add_kremlin_paragraph(
+        self, text: str, current_article: Dict[str, Any], current_paragraphs: List[str]
+    ) -> None:
+        """
+        Add one block of an open article's body.
+
+        A numbered paragraph is never dropped because of its number (issue #170). A number
+        that skips ahead of the expected part is recorded as a numbering gap and the expected
+        number resynchronises after it. Only an explicit structural label (Раздел, Подраздел,
+        Глава, §) marks a numbered block as a heading rather than article text.
+        """
+        paragraph_match = re.match(r"^(\d+)\.\s*(.+)$", text)
+        if not paragraph_match:
+            # Use helper function to filter UI noise
+            is_valid, _ = self._is_valid_article_content(
+                text, "kremlin", current_article.get("article_number")
+            )
+            if is_valid:
+                current_paragraphs.append(text)
+            return
+
+        if re.match(
+            r"^(?:Раздел|Подраздел|Глава|§)\s+[0-9IVX]+(?:[.\s]|$)",
+            paragraph_match.group(2),
+            re.IGNORECASE,
+        ):
+            return
+
+        current_paragraphs.append(text)
+        para_num = int(paragraph_match.group(1))
+        expected = self._expected_paragraph_num
+        if para_num == expected:
+            self._expected_paragraph_num = para_num + 1
+        elif para_num > expected and not _is_flattened_subpart(para_num, expected):
+            gap = {
+                "article_number": current_article["article_number"],
+                "expected": expected,
+                "found": para_num,
+            }
+            self._numbering_gaps.append(gap)
+            logger.debug(f"[kremlin] numbering gap, paragraph kept: {gap}")
+            self._expected_paragraph_num = para_num + 1
+        # A smaller number (a list inside a part, a note's own numbering) or a superscript
+        # part printed without its superscript (31. after 3.) leaves the sequence as it is.
 
     def import_code(self, code_id: str, source: str = "auto") -> Dict[str, Any]:
         """
@@ -1888,7 +1976,9 @@ class BaseCodeImporter:
 
         The status is "success" only when the save returned the number of unique article
         numbers that were parsed. A save that raises, or stores a different count, gives
-        status "error" with the counts and the reason.
+        status "error" with the counts and the reason. So does a parse that found fewer
+        unique article numbers than article_count_threshold(code_id): nothing is saved then,
+        because the save replaces every stored article of the code (issue #171).
 
         Args:
             code_id: Code identifier
@@ -1908,6 +1998,27 @@ class BaseCodeImporter:
             "articles_processed": found,
             "articles_expected": expected,
         }
+        # The count of unique article numbers is checked, not the number of rows: a parser
+        # that repeats the same few articles must not pass the threshold.
+        for warning in validate_article_count(code_id, expected):
+            logger.warning(f"[{code_id}] {warning}")
+        threshold = article_count_threshold(code_id)
+        if expected < threshold:
+            logger.error(
+                f"[{code_id}] parsed {expected} unique article numbers, below {threshold}; "
+                f"nothing saved"
+            )
+            return {
+                **result,
+                "status": "error",
+                "articles_saved": 0,
+                "error": (
+                    f"Parsed {expected} unique article numbers, below the threshold of {threshold} "
+                    f"({ACCEPTABLE_COUNT_DEVIATION * 100:.0f}% of the expected "
+                    f"{KNOWN_ARTICLE_COUNTS[code_id]}); nothing saved, stored articles "
+                    f"left unchanged"
+                ),
+            }
         try:
             saved = self.save_base_articles(code_id, articles, save_metadata)
         except Exception as e:
@@ -1965,11 +2076,6 @@ class BaseCodeImporter:
                         if articles:
                             # Check quality before saving
                             if self._check_article_quality(articles, code_id):
-                                # Validate article count
-                                count_warnings = validate_article_count(code_id, len(articles))
-                                for warning in count_warnings:
-                                    logger.warning(f"[{code_id}] {warning}")
-
                                 # Merge source into metadata
                                 save_metadata = {**metadata, "source": parsed.get("source", "kremlin.ru")}
                                 return self._save_and_report(
@@ -1995,11 +2101,6 @@ class BaseCodeImporter:
                         if articles:
                             # Check quality before saving
                             if self._check_article_quality(articles, code_id):
-                                # Validate article count
-                                count_warnings = validate_article_count(code_id, len(articles))
-                                for warning in count_warnings:
-                                    logger.warning(f"[{code_id}] {warning}")
-
                                 # Merge source into metadata
                                 save_metadata = {**metadata, "source": parsed.get("source", "pravo.gov.ru")}
                                 return self._save_and_report(
@@ -2022,11 +2123,6 @@ class BaseCodeImporter:
                         if articles:
                             # Check quality before saving
                             if self._check_article_quality(articles, code_id):
-                                # Validate article count
-                                count_warnings = validate_article_count(code_id, len(articles))
-                                for warning in count_warnings:
-                                    logger.warning(f"[{code_id}] {warning}")
-
                                 # Merge source into metadata
                                 save_metadata = {**metadata, "source": parsed.get("source", "government.ru")}
                                 return self._save_and_report(
@@ -2158,64 +2254,61 @@ class BaseCodeImporter:
             Dictionary with articles list
         """
         soup = _parse_code_html(html)
+        self._start_parse()
 
         raw_articles = []
+        current_article = None
+        current_paragraphs: List[str] = []
 
-        # Track processed elements to avoid processing nested elements multiple times
-        processed = set()
+        def finish_current() -> None:
+            if current_article:
+                finished = self._finish_article(
+                    current_article, current_paragraphs, code_id, "pravo"
+                )
+                if finished:
+                    raw_articles.append(finished)
 
-        # Pravo.gov.ru uses article headers like "Статья 1. Title"
-        # Look for article patterns - collect raw first
+        # Pravo.gov.ru uses article headers like "Статья 1. Title". Only leaf blocks are
+        # read, in document order: a block holding other blocks would read as one heading
+        # with the body inside it (issue #171). An article's body is every following
+        # <p> or <div> block up to the next block that starts with "Статья N".
         for element in soup.find_all(["h3", "h4", "p", "div"]):
-            # Skip if this element or any of its parents have been processed
-            should_skip = False
-            for parent in element.parents:
-                if parent in processed:
-                    should_skip = True
-                    break
-            if should_skip:
+            if _is_container(element):
                 continue
 
-            # Get text - use .string for elements with only direct text
-            if element.string and element.string.strip():
-                text = element.string.strip()
-            else:
-                text = element.get_text().strip()
-
-            article_match = re.match(
-                r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", text, re.IGNORECASE
-            )
+            text = _block_text(element)
+            heading_text, body_lines = _heading_parts(element, text)
+            article_match = _ARTICLE_HEADING.match(heading_text)
 
             if article_match:
-                article_number = article_match.group(1)  # Preserve original format
-                article_title = text
+                finish_current()
+                current_article = {
+                    "article_number": article_match.group(1),  # Preserve original format
+                    "_printed_number": element.has_attr("data-law7-printed-number"),
+                    "article_title": heading_text,
+                    "article_text": "",
+                }
+                current_paragraphs = []
+            elif current_article is None or element.name not in ("p", "div"):
+                continue
+            else:
+                para_text = element.get_text(strip=True)
+                # Stop at next article header
+                if re.match(r"^Статья\s+\d+", para_text):
+                    finish_current()
+                    current_article = None
+                    continue
+                body_lines = [para_text] if para_text else []
 
-                # Find the article content (paragraphs following the header)
-                content_paragraphs = []
-                current_element = element.find_next_sibling(["p", "div"])
-                while current_element:
-                    para_text = current_element.get_text(strip=True)
-                    # Stop at next article header
-                    if re.match(r"^Статья\s+\d+", para_text):
-                        break
-                    if para_text:
-                        # Use helper function to filter UI noise
-                        is_valid, filter_reason = self._is_valid_article_content(
-                            para_text, "pravo", article_number
-                        )
-                        if is_valid:
-                            content_paragraphs.append(para_text)
-                    current_element = current_element.find_next_sibling(["p", "div"])
-
-                raw_articles.append(
-                    {
-                        "article_number": article_number,
-                        "_printed_number": element.has_attr("data-law7-printed-number"),
-                        "article_title": article_title,
-                        "article_text": "\n\n".join(content_paragraphs),
-                    }
+            for para_text in body_lines:
+                # Use helper function to filter UI noise
+                is_valid, _ = self._is_valid_article_content(
+                    para_text, "pravo", current_article["article_number"]
                 )
-                processed.add(element)
+                if is_valid:
+                    current_paragraphs.append(para_text)
+
+        finish_current()
 
         logger.info(f"Found {len(raw_articles)} raw articles from pravo.gov.ru")
 
@@ -2224,6 +2317,7 @@ class BaseCodeImporter:
             "code_id": code_id,
             "articles": articles,
             "source": "pravo.gov.ru",
+            **self._parse_anomalies(),
         }
 
     def fetch_government_html(self, url: str) -> Optional[str]:
@@ -2314,6 +2408,7 @@ class BaseCodeImporter:
         """
         # Handle multiple pages - two-phase approach to maintain context across pages
         if isinstance(html, list):
+            self._start_parse()
             # Phase 1: Extract all raw articles from all pages (without validation)
             all_raw_articles = []
             for i, page_html in enumerate(html):
@@ -2329,6 +2424,7 @@ class BaseCodeImporter:
                 "code_id": code_id,
                 "articles": validated_articles,
                 "source": "government.ru",
+                **self._parse_anomalies(),
             }
         else:
             # Single page - use existing method
@@ -2354,10 +2450,23 @@ class BaseCodeImporter:
         current_article = None
         current_paragraphs = []
 
-        # Track processed elements to avoid processing nested elements multiple times
-        processed = set()
         # Track extracted article numbers to prevent duplicates from overlapping divs
         extracted_article_numbers = set()
+
+        def finish_current() -> None:
+            if not current_article:
+                return
+            finished = self._finish_article(
+                current_article, current_paragraphs, code_id, "government"
+            )
+            if not finished:
+                return
+            # Skip duplicate articles (can happen with overlapping divs)
+            if finished["article_number"] not in extracted_article_numbers:
+                raw_articles.append(finished)
+                extracted_article_numbers.add(finished["article_number"])
+            else:
+                logger.debug(f"[{code_id}] Skipping duplicate article {finished['article_number']}")
 
         # CRITICAL: government.ru has content in <div class="reader_article_body">
         # We must ONLY process elements within these divs to avoid picking up UI noise
@@ -2367,78 +2476,49 @@ class BaseCodeImporter:
             logger.warning(f"[{code_id}] No reader_article_body divs found in HTML")
             return []
 
-        # Process elements within each reader_article_body div
+        # Process the leaf blocks within each reader_article_body div: a block holding other
+        # blocks would read as one heading with the body inside it (issue #171).
         for article_body in article_body_divs:
             for element in article_body.find_all(["h3", "h4", "p", "div"]):
-                # Skip if this element or any of its parents have been processed
-                should_skip = False
-                for parent in element.parents:
-                    if parent in processed:
-                        should_skip = True
-                        break
-                if should_skip:
+                if _is_container(element):
                     continue
 
-                # Get text - use .string for elements with only direct text
-                if element.string and element.string.strip():
-                    text = element.string.strip()
-                else:
-                    text = element.get_text().strip()
-
-                article_match = re.match(
-                    r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", text, re.IGNORECASE
-                )
+                text = _block_text(element)
+                heading_text, body_lines = _heading_parts(element, text)
+                article_match = _ARTICLE_HEADING.match(heading_text)
 
                 if article_match:
                     # Save previous article
-                    if current_article and current_paragraphs:
-                        current_article["article_text"] = "\n\n".join(current_paragraphs)
-                        # Skip duplicate articles (can happen with overlapping divs)
-                        if current_article["article_number"] not in extracted_article_numbers:
-                            raw_articles.append(current_article)
-                            extracted_article_numbers.add(current_article["article_number"])
-                        else:
-                            logger.debug(
-                                f"[{code_id}] Skipping duplicate article {current_article['article_number']}"
-                            )
+                    finish_current()
 
                     # Start new article (keep raw number for now)
-                    article_number = article_match.group(1)  # Preserve original format
-                    article_title = text
-
                     current_article = {
-                        "article_number": article_number,  # Raw number
+                        "article_number": article_match.group(1),  # Raw number
                         "_printed_number": element.has_attr("data-law7-printed-number"),
-                        "article_title": article_title,
+                        "article_title": heading_text,
                         "article_text": "",
                     }
                     current_paragraphs = []
                     # Reset paragraph counter for new article
                     self._expected_paragraph_num = 1
-                    processed.add(element)
-
                 elif current_article and text:
-                    paragraph_match = re.match(r"^(\d+)\.\s*(.+)$", text)
-                    if paragraph_match:
-                        current_paragraphs.append(text)
-                    else:
-                        # Use helper function to filter UI noise
-                        is_valid, filter_reason = self._is_valid_article_content(
-                            text, "government", current_article.get("article_number")
-                        )
-                        if is_valid:
-                            current_paragraphs.append(text)
+                    body_lines = [text]
+                else:
+                    continue
+
+                for line in body_lines:
+                    if re.match(r"^(\d+)\.\s*(.+)$", line):
+                        current_paragraphs.append(line)
+                        continue
+                    # Use helper function to filter UI noise
+                    is_valid, _ = self._is_valid_article_content(
+                        line, "government", current_article.get("article_number")
+                    )
+                    if is_valid:
+                        current_paragraphs.append(line)
 
         # Don't forget the last article
-        if current_article and current_paragraphs:
-            current_article["article_text"] = "\n\n".join(current_paragraphs)
-            # Skip duplicate articles (can happen with overlapping divs)
-            if current_article["article_number"] not in extracted_article_numbers:
-                raw_articles.append(current_article)
-            else:
-                logger.debug(
-                    f"[{code_id}] Skipping duplicate article {current_article['article_number']}"
-                )
+        finish_current()
 
         return raw_articles
 
@@ -2533,6 +2613,7 @@ class BaseCodeImporter:
         Returns:
             Dictionary with articles list
         """
+        self._start_parse()
         # Extract raw articles from the page
         raw_articles = self._extract_raw_articles_from_government_page(html, code_id)
 
@@ -2543,6 +2624,7 @@ class BaseCodeImporter:
             "code_id": code_id,
             "articles": validated_articles,
             "source": "government.ru",
+            **self._parse_anomalies(),
         }
 
     def parse_constitution(self, html: str, code_id: str) -> Dict[str, Any]:

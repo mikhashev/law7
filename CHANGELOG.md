@@ -16,6 +16,10 @@ A contributor whose pull request changes something a user can see adds a line un
 
 - The import's requests to the ConsultantPlus website, a commercial copy of the codes: the article-number step that asked it, the `--verify-consultant` option and the standalone scraper `scripts/import/scrape_consultant_structure.py`. Nothing writes the table `article_number_reference` any more; a database that has it keeps it ([#176](https://github.com/mikhashev/law7/issues/176)).
 
+### Fixed
+
+- The base-code import (`scripts/import/import_base_code.py`) no longer drops article text. A numbered part after a gap in the numbering, a body paragraph under 10 or over 5,000 characters (for example the note to article 2.4 of the Code of Administrative Offences and the continuation of article 3.5 part 1 on the next kremlin.ru page), and a body that shares an element with its heading are kept, and the container `<div>` of a kremlin.ru page is no longer read as one more paragraph. A heading with no body is skipped with a logged warning by all three parsers, and an import that parses fewer than half the expected articles of a code is reported as `error` and saves nothing. Articles already stored change only when a code is re-imported, which waits on [issue #182](https://github.com/mikhashev/law7/issues/182) ([#170](https://github.com/mikhashev/law7/issues/170), [#171](https://github.com/mikhashev/law7/issues/171)).
+
 ### Development
 
 - The rule *Official sources only* covers every country and says what a test may cite (AGENTS.md, CONTRIBUTING.md, the country proposal template); the commit hook and the CI Hygiene job refuse an added line that names a commercial source host listed in `scripts/tools/git-hooks/config.toml` ([#176](https://github.com/mikhashev/law7/issues/176)).
