@@ -453,3 +453,45 @@ def test_repeated_rows_do_not_pass_the_threshold():
     assert (result["articles_found"], result["articles_expected"]) == (300, 10)
     assert "Parsed 10 unique article numbers, below the threshold of 212" in result["error"]
     importer.save_base_articles.assert_not_called()
+
+
+# --- maintainer decision on --source auto: a count below the threshold ends the import -------
+
+
+def _auto_importer(kremlin_pages, count):
+    articles = [
+        {"article_number": str(n), "article_title": f"Статья {n}.", "article_text": "Текст."}
+        for n in range(1, count + 1)
+    ]
+    importer = BaseCodeImporter()
+    importer.fetch_kremlin_html_all_pages = Mock(return_value=kremlin_pages)
+    importer.parse_kremlin_html = Mock(return_value={"articles": articles, "source": "kremlin.ru"})
+    importer.fetch_pravo_html = Mock(return_value=None)
+    importer.fetch_government_html_all_pages = Mock(return_value=[])
+    importer.save_base_articles = Mock(return_value=count)
+    return importer
+
+
+def test_auto_source_below_threshold_is_an_error_without_trying_other_sources():
+    # TK_RF threshold is 212. An official source that parses too few articles is reported,
+    # not silently replaced by pages of another source.
+    importer = _auto_importer(["page"], 10)
+    with importer:
+        result = importer.import_code("TK_RF", source="auto")
+
+    assert result["status"] == "error"
+    assert "below the threshold of 212" in result["error"]
+    importer.fetch_pravo_html.assert_not_called()
+    importer.fetch_government_html_all_pages.assert_not_called()
+    importer.save_base_articles.assert_not_called()
+
+
+def test_auto_source_tries_the_next_source_when_the_first_serves_nothing():
+    # Neighbour: no pages from kremlin.ru is not a parse result, so pravo.gov.ru is tried.
+    importer = _auto_importer([], 0)
+    with importer:
+        result = importer.import_code("TK_RF", source="auto")
+
+    importer.fetch_pravo_html.assert_called_once_with("102074279")
+    assert result["status"] == "error"
+    importer.save_base_articles.assert_not_called()
