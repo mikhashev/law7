@@ -14,7 +14,8 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Removed
 
-- The import's requests to the ConsultantPlus website, a commercial copy of the codes: the article-number step that asked it, the `--verify-consultant` option and the standalone scraper `scripts/import/scrape_consultant_structure.py`. Nothing writes the table `article_number_reference` any more; a database that has it keeps it ([#176](https://github.com/mikhashev/law7/issues/176)).
+- The import's requests to the ConsultantPlus website, a commercial copy of the codes: the article-number step that asked it, the `--verify-consultant` option and the standalone scraper `scripts/import/scrape_consultant_structure.py`. Nothing writes the table `article_number_reference` any more ([#176](https://github.com/mikhashev/law7/issues/176)).
+- Migration `015_drop_commercial_article_numbers.sql` removes the article numbers taken from that commercial copy: the table `article_number_reference` (5,928 rows in the 2026-02-11 public backup) and the empty columns `code_article_versions.article_number_consultant` and `article_number_pattern`. After restoring the public backup, apply it after `014`; it is idempotent and a no-op on a database built from `init.sql`. `001_fix_article_number_reference.sql` and `002_add_full_unique_constraint.sql` are no longer to be applied ([#176](https://github.com/mikhashev/law7/issues/176)).
 
 ### Fixed
 
