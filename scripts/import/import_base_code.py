@@ -1096,8 +1096,16 @@ def validate_and_correct_article_number(
     return corrected, warnings
 
 
+# Site navigation inside the text container: government.ru ends every page of a code with
+# <div class="show-more-layer"><a class="show-more">Следующая</a></div>, which the parsers
+# would otherwise read as one more paragraph of the open article.
+_NAVIGATION_SELECTOR = "div.show-more-layer"
+
+
 def _parse_code_html(html: str) -> BeautifulSoup:
     soup = BeautifulSoup(html, "html.parser")
+    for navigation in soup.select(_NAVIGATION_SELECTOR):
+        navigation.decompose()
     for sup in soup.find_all("sup"):
         suffix = sup.get_text(strip=True)
         if not re.fullmatch(r"\d+(?:[.-]\d+)*", suffix):
@@ -1969,8 +1977,8 @@ class BaseCodeImporter:
         The status is "success" only when the save returned the number of unique article
         numbers that were parsed. A save that raises, or stores a different count, gives
         status "error" with the counts and the reason. So does a parse that found fewer
-        articles than article_count_threshold(code_id): nothing is saved then, because the
-        save replaces every stored article of the code (issue #171).
+        unique article numbers than article_count_threshold(code_id): nothing is saved then,
+        because the save replaces every stored article of the code (issue #171).
 
         Args:
             code_id: Code identifier
@@ -1990,17 +1998,22 @@ class BaseCodeImporter:
             "articles_processed": found,
             "articles_expected": expected,
         }
-        for warning in validate_article_count(code_id, found):
+        # The count of unique article numbers is checked, not the number of rows: a parser
+        # that repeats the same few articles must not pass the threshold.
+        for warning in validate_article_count(code_id, expected):
             logger.warning(f"[{code_id}] {warning}")
         threshold = article_count_threshold(code_id)
-        if found < threshold:
-            logger.error(f"[{code_id}] parsed {found} articles, below {threshold}; nothing saved")
+        if expected < threshold:
+            logger.error(
+                f"[{code_id}] parsed {expected} unique article numbers, below {threshold}; "
+                f"nothing saved"
+            )
             return {
                 **result,
                 "status": "error",
                 "articles_saved": 0,
                 "error": (
-                    f"Parsed {found} articles, below the threshold of {threshold} "
+                    f"Parsed {expected} unique article numbers, below the threshold of {threshold} "
                     f"({ACCEPTABLE_COUNT_DEVIATION * 100:.0f}% of the expected "
                     f"{KNOWN_ARTICLE_COUNTS[code_id]}); nothing saved, stored articles "
                     f"left unchanged"

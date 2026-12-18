@@ -1,8 +1,7 @@
 """Offline regression tests for article text the base-code parsers dropped (issues #170, #171).
 
 Every test runs the real parser on an HTML string or a committed fixture. No database and no
-network: the autouse fixture below makes both fail the test if anything reaches them, and gives
-the consultant.ru article-number reference an empty answer so it is never fetched.
+network: the autouse fixture below makes both fail the test if anything reaches them.
 
 The kremlin_*_excerpt.html fixtures are excerpts of live kremlin.ru pages retrieved on 2026-12-17;
 each names its URL and the paragraphs it keeps in a header comment. On kremlin.ru every
@@ -37,16 +36,6 @@ class _Refuse:
         raise AssertionError(f"a parser test reached the database (engine.{name})")
 
 
-class _NoReference(dict):
-    """An empty consultant.ru reference for every code, so it is never fetched."""
-
-    def __contains__(self, key):
-        return True
-
-    def __getitem__(self, key):
-        return set()
-
-
 def _refuse(*args, **kwargs):
     raise AssertionError("a parser test reached the network or the database")
 
@@ -56,8 +45,6 @@ def offline(monkeypatch):
     monkeypatch.setattr(db_module, "engine", _Refuse())
     monkeypatch.setattr(db_module, "get_db_connection", _refuse)
     monkeypatch.setattr(module, "get_db_connection", _refuse)
-    monkeypatch.setattr(module, "scrape_article_numbers_from_consultant", _refuse)
-    monkeypatch.setattr(module, "_consultant_articles_cache", _NoReference())
     monkeypatch.setattr(requests.Session, "request", _refuse)
     monkeypatch.setattr(requests, "get", _refuse)
 
@@ -224,6 +211,45 @@ def test_single_unnumbered_body_is_kept_whatever_its_length(parser, length):
     parsed = _parse(parser, f"<p>{HEADING}</p><p>{body}</p>")
 
     assert [row["article_number"] for row in parsed["articles"]] == ["5"]
+    assert parsed["articles"][0]["article_text"] == body
+
+
+# --- issue #171: government.ru page navigation is not article text ----------------------------
+
+# The pager government.ru prints as the last block of reader_article_body on every page of a
+# code, as reviewed on the Budget Code pages on 2026-12-18.
+GOVERNMENT_PAGER = '<div class="show-more-layer"><a class="show-more" href="#">Следующая</a></div>'
+
+
+def test_government_pager_is_not_appended_to_the_open_article():
+    parsed = _parse(
+        "parse_government_html",
+        f"<p>{HEADING}</p><p>Текст статьи.</p>{GOVERNMENT_PAGER}",
+        code="BK_RF",
+    )
+
+    assert [row["article_number"] for row in parsed["articles"]] == ["5"]
+    assert parsed["articles"][0]["article_text"] == "Текст статьи."
+
+
+def test_government_pager_on_every_page_of_a_multi_page_code():
+    pages = [
+        f'<div class="reader_article_body"><p>Статья {n}. Заголовок {n}</p>'
+        f"<p>Текст статьи {n}.</p>{GOVERNMENT_PAGER}</div>"
+        for n in (1, 2)
+    ]
+    with BaseCodeImporter() as importer:
+        parsed = importer.parse_government_html(pages, "BK_RF")
+
+    texts = {row["article_number"]: row["article_text"] for row in parsed["articles"]}
+    assert texts == {"1": "Текст статьи 1.", "2": "Текст статьи 2."}
+
+
+def test_word_next_inside_article_text_is_kept():
+    # Neighbour: the same word in a paragraph of the law, outside the pager, stays.
+    body = "Следующая очередь наследников призывается к наследованию."
+    parsed = _parse("parse_government_html", f"<p>{HEADING}</p><p>{body}</p>", code="BK_RF")
+
     assert parsed["articles"][0]["article_text"] == body
 
 
@@ -408,3 +434,22 @@ def test_article_count_at_or_above_threshold_is_saved(count):
 
     assert (result["status"], result["articles_saved"]) == ("success", count)
     save.assert_called_once()
+
+
+def test_repeated_rows_do_not_pass_the_threshold():
+    # 300 rows that repeat 10 article numbers are 10 articles, below the TK_RF threshold of 212.
+    articles = [
+        {"article_number": str(n % 10 + 1), "article_title": "Статья.", "article_text": "Текст."}
+        for n in range(300)
+    ]
+    importer = BaseCodeImporter()
+    importer.fetch_kremlin_html_all_pages = Mock(return_value=["page"])
+    importer.parse_kremlin_html = Mock(return_value={"articles": articles, "source": "kremlin.ru"})
+    importer.save_base_articles = Mock(return_value=10)
+    with importer:
+        result = importer.import_code("TK_RF", source="kremlin")
+
+    assert result["status"] == "error"
+    assert (result["articles_found"], result["articles_expected"]) == (300, 10)
+    assert "Parsed 10 unique article numbers, below the threshold of 212" in result["error"]
+    importer.save_base_articles.assert_not_called()
