@@ -69,8 +69,10 @@ RUSSIA_COUNTRY_ID = 1
 # President publication block ID
 PRESIDENT_BLOCK_ID = "e94b6872-dcac-414f-b2f1-a538d13a12a0"
 
-# This script stores only a record of the publication portal (publication.pravo.gov.ru), whose
-# own identifier of a document is the 16-digit eoNumber (ADR 0002 D4).
+# A row of documents is a record of one official source, keyed by
+# (country_id, source_id, source_doc_id) (migration 016, ADR 0004 D3). This script can store
+# only a record of the publication portal, whose own identifier is the 16-digit eoNumber.
+PUBLICATION_SOURCE_ID = "publication.pravo.gov.ru"
 EO_NUMBER_PATTERN = re.compile(r"^[0-9]{16}$")
 NO_EO_NUMBER_REASON = (
     "refused: no publication.pravo.gov.ru eoNumber is known for this document. The kremlin.ru"
@@ -352,13 +354,16 @@ def ingest_document(
             insert_result = conn.execute(
                 text("""
                     INSERT INTO documents
-                    (eo_number, title, country_id, document_type_id, publication_block_id)
+                    (eo_number, source_id, source_doc_id, source_doc_id_kind,
+                     title, country_id, document_type_id, publication_block_id)
                     VALUES
-                    (:eo_number, :title, :country_id, :document_type_id, :publication_block_id)
+                    (:eo_number, :source_id, :eo_number, 'native',
+                     :title, :country_id, :document_type_id, :publication_block_id)
                     RETURNING id
                 """),
                 {
                     "eo_number": eo_number,
+                    "source_id": PUBLICATION_SOURCE_ID,
                     "title": title,
                     "country_id": RUSSIA_COUNTRY_ID,
                     "document_type_id": document_type_id,

@@ -268,13 +268,21 @@ def _expect_violation(
 
 
 def _document(conn) -> str:
-    return str(
-        _sql(
-            conn,
-            "INSERT INTO documents (eo_number) VALUES (:eo) RETURNING id",
-            eo=f"test-013-{uuid.uuid4().hex[:20]}",
-        ).scalar_one()
-    )
+    eo = f"test-013-{uuid.uuid4().hex[:20]}"
+    keyed = _sql(
+        conn,
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'"
+        " AND table_name = 'documents' AND column_name = 'source_doc_id'",
+    ).scalar()
+    if not keyed:  # a database migration 016 has not run on
+        statement = "INSERT INTO documents (eo_number) VALUES (:eo) RETURNING id"
+    else:  # 016: a record of the portal names its key (ADR 0004 D3)
+        statement = (
+            "INSERT INTO documents (eo_number, country_id, source_id, source_doc_id,"
+            " source_doc_id_kind) SELECT :eo, id, 'publication.pravo.gov.ru', :eo, 'native'"
+            " FROM countries WHERE code = 'RU' RETURNING id"
+        )
+    return str(_sql(conn, statement, eo=eo).scalar_one())
 
 
 def _artifact(conn, document_id=None, artifact_type="pdf_as_published", sha=SHA_A, **extra):

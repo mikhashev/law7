@@ -20,5 +20,5 @@ regenerated=2026-12-16 pytest 8.4.2 -> 9.2.0 bump (supersedes #94)
 
 [ruff]
 version=0.16.10
-baseline=193
-regenerated=2026-12-17 issue #176 removes the commercial-source code of import_base_code.py and scrape_consultant_structure.py (7 findings)
+baseline=191
+regenerated=2026-12-19 issue #110 the new indexer test uses the imported sqlalchemy Table and text of test_postgres_indexer.py (2 findings)

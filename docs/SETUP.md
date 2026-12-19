@@ -71,12 +71,14 @@ docker compose up -d --wait
 cd ..
 
 # 4. Apply post-restore SQL migrations (003-004 schema alignment, 013-014 provenance, 015 drops numbers
-#    from a commercial copy; Bash / Git Bash / WSL)
+#    from a commercial copy, 016 generalises the schema; Bash / Git Bash / WSL)
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/015_drop_commercial_article_numbers.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
+docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
 #    Do not glob 003_*.sql (003_add_download_urls_column.sql is already in the dump).
 #    The audited article fixes (005-012) overwrite the raw snapshot baseline: apply them in place
 #    or to a separate restore. See docs/BACKUP_RESTORE.md for exact psql commands and

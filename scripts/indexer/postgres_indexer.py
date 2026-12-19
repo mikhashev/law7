@@ -13,6 +13,12 @@ from scripts.core.config import SYNC_BATCH_SIZE
 
 logger = logging.getLogger(__name__)
 
+# The official source this indexer reads (docs/GLOSSARY.md, `source_id`): its eoNumber is the
+# source's own identifier of a document. A row of documents is keyed by
+# (country_id, source_id, source_doc_id), migration 016 and ADR 0004 D3.
+PUBLICATION_SOURCE_ID = "publication.pravo.gov.ru"
+DOCUMENT_KEY = ("country_id", "source_id", "source_doc_id")
+
 
 class PostgresIndexer:
     """
@@ -114,15 +120,15 @@ class PostgresIndexer:
                         # Create INSERT statement with ON CONFLICT DO UPDATE
                         stmt = pg_insert(self.documents_table).values(records)
 
-                        # Define update columns (all except key columns)
+                        # Define update columns (all except the key and the eo_number alias)
                         update_columns = {
                             col.name: stmt.excluded[col.name]
                             for col in self.documents_table.columns
-                            if col.name not in ["id", "eo_number"]
+                            if col.name not in ("id", "eo_number", *DOCUMENT_KEY)
                         }
 
                         stmt = stmt.on_conflict_do_update(
-                            index_elements=["eo_number"],
+                            index_elements=list(DOCUMENT_KEY),
                             set_=update_columns,
                         )
 
@@ -185,6 +191,9 @@ class PostgresIndexer:
         """
         return {
             "eo_number": api_doc.get("eoNumber"),
+            "source_id": PUBLICATION_SOURCE_ID,
+            "source_doc_id": api_doc.get("eoNumber"),
+            "source_doc_id_kind": "native",
             "title": api_doc.get("title"),
             "name": api_doc.get("name"),
             "complex_name": api_doc.get("complexName"),

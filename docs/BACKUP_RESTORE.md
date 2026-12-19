@@ -73,6 +73,8 @@ docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/po
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/015_drop_commercial_article_numbers.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
+docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
 ```
 
 ### Legal Disclaimer
@@ -315,13 +317,14 @@ Every migration, what it does, whether it is idempotent, whether `init.sql` alre
 
 ### 1. Schema and `consolidated_codes` Founding-Act Alignment (Recommended for All Restores)
 
-These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for the opt-in drift comparison in `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`), `014`, which needs `013`, adds the reason of a signature check, and `015` drops the article numbers the archive holds from a commercial copy of the codes:
+These migrations are idempotent. `003` and `004` align the restored `consolidated_codes` table with `docker/postgres/init.sql` (required for the opt-in drift comparison in `scripts/test/db/test_consolidated_codes_seed.py`); `013` adds the provenance schema that `init.sql` already contains (required for `scripts/test/db/test_source_provenance_live.py`), `014`, which needs `013`, adds the reason of a signature check, `015` drops the article numbers the archive holds from a commercial copy of the codes, and `016`, after `004`, generalises the schema for a second country:
 
 - `docker/postgres/migrations/003_consolidated_codes_official_acts.sql` — verified founding acts, dates, and official URLs for all registered codes
 - `docker/postgres/migrations/004_consolidated_codes_referents.sql` — explicit `official_url_kind`, `official_text_eo_number`, and `ips_document_type` referents
 - `docker/postgres/migrations/013_source_provenance.sql` — the empty provenance schema of issue #103: `source_artifacts`, `source_retrievals`, `signature_checks`, nullable provenance columns on `document_content` and the trigger that clears them when the text changes. Schema only: no row is added or changed. It applies to a restored backup and to a fresh database alike; on a database built from the current `init.sql` it is a no-op.
 - `docker/postgres/migrations/014_signature_check_reason.sql` — `signature_checks.reason` (issue #104), NULL exactly when a check is `content_bound`. On a restored backup it adds an empty column; rows checked before it, if any, get `signature_not_served` or `not_recorded`. A no-op on a database built from the current `init.sql`.
 - `docker/postgres/migrations/015_drop_commercial_article_numbers.sql` — drops the table `article_number_reference` (5,928 rows in this archive), its indexes and id sequence, and the empty columns `code_article_versions.article_number_consultant` and `article_number_pattern` with their index: article numbers once taken from a commercial copy of the codes, which nothing reads or writes since issue #176. No other row or column changes. A no-op on a database built from the current `init.sql`, which never had them.
+- `docker/postgres/migrations/016_schema_generalisation.sql` — the schema generalisation of issue #110 ([ADR 0004](adr/0004-schema-generalisation.md)): country codes stored in upper case (`ru` becomes `RU`) with each country's text search configuration (`fts_config`); the table `official_sources`; on `documents` the key (`country_id`, `source_id`, `source_doc_id`) backfilled from `eo_number`, which stays as Russia's alias; `consolidated_codes.country_id`. It refuses, and changes nothing, on a shape it does not expect, for example an `eo_number` that is not 16 digits. Needs `004`. The backfill writes every `documents` row once: run the `VACUUM` below after it. Its other effects on a fresh database are already in `init.sql`.
 
 Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is not supported in Windows PowerShell 5.1):
 
@@ -331,6 +334,8 @@ docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/po
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/015_drop_commercial_article_numbers.sql
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
+docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
 ```
 
 ### 2. Audited Article Corrections (`005`–`012`)
