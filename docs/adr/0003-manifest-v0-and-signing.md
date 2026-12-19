@@ -15,15 +15,15 @@ ADR [0002](0002-source-adapter-contract-v0.md) left five points to this ADR: the
 
 The proposal laid out thirteen open points (D1-D13), each with options and a recommendation, and three sub-decisions the review left to the maintainer (D2.1, D3.1, D6.1). On 2026-12-19 the maintainer accepted the recommended option of every point and option A of each sub-decision, with the refinements of review that are written into the *Decision* section. Points that were never decided here stay open (*Still open, and out of scope*).
 
-**Frame of the line references.** Code, schema and documentation lines are cited at `8096ffc` (`main`, 2026-12-19), except `docs/GLOSSARY.md`, which this ADR changes and which is cited as changed here. `8096ffc` differs from the earlier frame `c7ba235` only in `docs/GLOSSARY.md:81` and `docs/SCOPE.md:41`, one line each, neither cited here (`git diff c7ba235 8096ffc`), so every line cited at `c7ba235` is unchanged; the references added after review were read at `8096ffc`. External documents carry the date they were read.
+**Frame of the line references.** Code, schema and documentation lines are cited at `24db3c1` (`main`, 2026-12-19), except `docs/GLOSSARY.md`, which this ADR changes and which is cited as changed here. The previous frame was `8096ffc`; `24db3c1` differs from it in `CHANGELOG.md`, tests, `docs/SCOPE.md` (one table row edited in place and a paragraph appended at the end of §3.1, neither cited here) and `scripts/tools/provenance/capture_sample.py` (PR 201), whose cited lines were moved to the lines holding the same text at `24db3c1` (`git diff 8096ffc 24db3c1`); every other reference is unchanged. External documents carry the date they were read.
 
-**What exists today** (read at `8096ffc`):
+**What exists today** (read at `24db3c1`):
 
 - **No manifest, no release, no signed tag.** The only public data artifact was a database backup with a SHA256 in the docs; it was withdrawn on 2026-12-18 until a new archive passes the backup checks (`docs/SCOPE.md:21`, `docs/SCOPE.md:29`). Git tags `v0.1.0`, `v0.1.1` and `v0.1.2` are annotated tags without a signature block (`git cat-file -p <tag>`, observed 2026-12-19), and `gh release list` returned no release on the same day.
-- **The provenance tables exist and were empty when last measured.** `source_artifacts`, `source_retrievals` and `signature_checks` held 0 rows on 2026-12-17 (`docs/SCOPE.md:20`); `docs/SCOPE.md:180` records that the signature sample of issue #104 had not been run. The manifest reads these tables ([ADR 0001](0001-provenance-storage.md)); its first real records need captured rows.
+- **The provenance tables exist and were empty when last measured.** `source_artifacts`, `source_retrievals` and `signature_checks` held 0 rows on 2026-12-17 (`docs/SCOPE.md:20`); at `24db3c1`, `docs/SCOPE.md:180` still records that the signature sample of issue #104 has not been run. The manifest reads these tables ([ADR 0001](0001-provenance-storage.md)); its first real records need captured rows.
 - **What a record could be built from**: `source_artifacts` (`docker/postgres/migrations/013_source_provenance.sql:37-66`), `source_retrievals` (`:115-131`), `signature_checks` (`:162-200`) with `reason` (`docker/postgres/migrations/014_signature_check_reason.sql:31`, `:44-45`), and the provenance columns of `document_content` (`013_source_provenance.sql:235-244`). `code_article_versions` has no provenance column, only the legacy `text_hash` (`docker/postgres/init.sql:746`, `:764`; `docs/SCOPE.md:73`).
-- **The capture tool computes a Streebog-256 digest of the PDF and does not store it.** `law7.capture_sample@0.1.1` (`scripts/tools/provenance/capture_sample.py:71-72`) hashes the PDF with Streebog-256 while streaming (`:507`, `:547`) to check the signature, but the row it writes carries only the sha256 (`:571-583`), and no column holds another digest.
-- **Redirects are followed and not recorded.** The fetch call passes no `allow_redirects` (`scripts/tools/provenance/capture_sample.py:493-498`); `requests` follows redirects for every method but HEAD by default and exposes them as `Response.history` and `Response.url` (requests documentation, *Redirection and History*, read 2026-12-19). Neither is read, and no column could hold them (`docs/adr/0002-source-adapter-contract-v0.md:254`).
+- **The capture tool computes a Streebog-256 digest of the PDF and does not store it.** `law7.capture_sample@0.1.2` (`scripts/tools/provenance/capture_sample.py:83-84`) hashes the PDF with Streebog-256 while streaming (`:519`, `:559`) to check the signature, but the row it writes carries only the sha256 (`:583-595`), and no column holds another digest.
+- **Redirects are followed and not recorded.** The fetch call passes no `allow_redirects` (`scripts/tools/provenance/capture_sample.py:505-510`); `requests` follows redirects for every method but HEAD by default and exposes them as `Response.history` and `Response.url` (requests documentation, *Redirection and History*, read 2026-12-19). Neither is read, and no column could hold them (`docs/adr/0002-source-adapter-contract-v0.md:254`).
 - **Native signatures exist for part of the source.** publication.pravo.gov.ru serves a detached CAdES-BES signature (GOST R 34.10-2012, Streebog-256) for some documents and answers 404 for others, so the status is recorded per document (`docs/SCOPE.md:20`, `docs/SCOPE.md:68`). Such a signature is the publisher's statement about one PDF. It is a fact a record reports; it is not, and cannot be, the signature of our manifest.
 - **A signer certificate carries personal data.** `signer_observed` keeps an allowlist of certificate fields and never names, SNILS, a personal INN or e-mail (`docs/SCOPE.md:94-103`; `scripts/tools/provenance/verify_sig.py:253-291`); signature bytes are not stored in the database (`docs/SCOPE.md:105`).
 - **One precedent.** The DC Code is authenticated with TUF metadata over git through Open Law Library's TAF (`docs/RESEARCH_SIMILAR_PROJECTS.md:49`); for applications of Sigstore/Rekor or other transparency logs to law, the research notes found that "nothing of significance exists" (`docs/RESEARCH_SIMILAR_PROJECTS.md:272`).
@@ -328,6 +328,8 @@ The definition is decided here: with this ADR *verification coverage* leaves `do
 
 The signature covers the bytes as published, so canonical JSON is needed for reproducibility, not for the signature.
 
+**Reader rule for schema versions** (a refinement the maintainer decided on 2026-12-19; it replaces the last clause of A). A reader validates a manifest against the schema of the exact version named in its header. If the reader does not have that version, a newer minor version included, it refuses with a named error (for example `schema_version_unknown: 0.1, have 0.0`) and never skips unknown keys silently: D7 forbids keys the schema does not list, and D12 relies on that to keep certificate fields out. This closes the gap between D6.1 (a new failure class is a minor version), D7 and D11. The consequence: an older verifier cannot read a newer manifest until it is updated.
+
 *Why A:* driver 7, and it is what issue #105 step 2 suggests.
 
 ### D12. Personal data in the manifest
@@ -375,7 +377,7 @@ The maintainer accepted, on 2026-12-19, the option marked *chosen* for every poi
 | D8 Redirects | A, record `final_uri` and `redirect_chain`, on the artifact row too |
 | D9 Version key, supersession | A and A |
 | D10 Verification coverage | A, two numbers and their source, per record |
-| D11 Format, schema | A, JSON Schema 2020-12, header plus JSON Lines |
+| D11 Format, schema | A, JSON Schema 2020-12, header plus JSON Lines; a reader validates against the exact schema version named in the header and refuses one it does not have, a newer minor version included |
 | D12 Personal data | A, no certificate field |
 | D13 Sample | B, from captured documents, marked as a sample |
 
@@ -395,16 +397,16 @@ The maintainer accepted, on 2026-12-19, the option marked *chosen* for every poi
 
 **D6. Two record kinds; references are `record_id`s.** `source_artifact`: one record per `source_artifacts` row, with the signature checks made over it embedded, one per verifier version. `derived_text`: one record per derived output with provenance, pointing at its input `source_artifact` record. Each record carries the record key of ADR 0002 and a `record_id` computed from its natural key as listed under D6, never a database UUID; every reference between records is a `record_id`, translated by the generator. Retrieval attempts are not exported as records in v0.
 
-**D6.1. Failure counters in the signed header, by a closed set of classes.** Per `artifact_type`, the header counts the documents attempted, those with a complete artifact, and those with attempts but no complete artifact, the last split by the failure class of the last attempt. The classes are a closed set; the counters never key on the free text of `source_retrievals.error`, which holds messages such as `not_a_pdf: content-type …`, `truncated: received … of … bytes`, `timeout after … bytes: …`, or an exception name with its message (`scripts/tools/provenance/capture_sample.py:536`, `:540`, `:556`, `:558`). The failure paths of the capture tool give the set:
+**D6.1. Failure counters in the signed header, by a closed set of classes.** Per `artifact_type`, the header counts the documents attempted, those with a complete artifact, and those with attempts but no complete artifact, the last split by the failure class of the last attempt. The classes are a closed set; the counters never key on the free text of `source_retrievals.error`, which holds messages such as `not_a_pdf: content-type …`, `truncated: received … of … bytes`, `timeout after … bytes: …`, or an exception name with its message (`scripts/tools/provenance/capture_sample.py:548`, `:552`, `:568`, `:570`). The failure paths of `law7.capture_sample@0.1.2` give the set; its `--refetch-not-bound` mode fetches through the same `capture_document` (`scripts/tools/provenance/capture_sample.py:1495-1497`) and writes no `error` of its own, so it adds no class:
 
-- `http_status`: an answer other than HTTP 200, with no error (`scripts/tools/provenance/capture_sample.py:500-502`), counted per status code; a 404 is "not served";
-- `not_a_pdf`: a 200 whose body is not the artifact asked for (`:536`);
-- `truncated`: fewer bytes than the declared length (`:540`);
-- `timeout` (`:556`);
-- `request_error`: any other exception of the HTTP client (`:558`), whose name and message are not exported;
-- `content_changed`: a re-fetched PDF whose sha256 is not the recorded one (`:1277`).
+- `http_status`: an answer other than HTTP 200, with no error (`scripts/tools/provenance/capture_sample.py:512-514`), counted per status code; a 404 is "not served";
+- `not_a_pdf`: a 200 whose body is not the artifact asked for (`:548`);
+- `truncated`: fewer bytes than the declared length (`:552`);
+- `timeout` (`:568`);
+- `request_error`: any other exception of the HTTP client (`:570`), whose name and message are not exported;
+- `content_changed`: a re-fetched PDF whose sha256 is not the recorded one (`:1389`).
 
-A failed attempt that fits no class makes the generator refuse, not count it under a catch-all; a new class is a minor schema version (D11). The header states that per-document failures are not exported in v0. The names of the counters, and whether the class is stored in its own column or read from the fixed prefix of `error`, are fixed in the implementation (*Still open*).
+A failed attempt that fits no class makes the generator refuse, not count it under a catch-all; a new class is a minor schema version (D11). The header states that per-document failures are not exported in v0. The names of the counters, and whether the class is stored in its own column or read from the fixed prefix of `error`, are fixed in the implementation (*Still open*). Rows of the `request_error` path have no fixed prefix: their text starts with the exception's class name (`f"{type(exc).__name__} after …"`, `scripts/tools/provenance/capture_sample.py:570`), so a generator that reads the class from `source_retrievals.error` without a column of its own needs an explicit list of the `requests.RequestException` subclass names, or real rows of the sample would make it refuse.
 
 **D7. Every key present, "not measured" explicit.** Every key is present in every record; a value not measured is `null`, or `not_measured` for a status; the schema forbids any key it does not list. The fields are those of the table under D7. The split of ADR 0002 D7 is confirmed, with two additions: the fetch layer also fills `final_uri` and `redirect_chain` (D8), and coverage is filled in two halves, the units extracted by the pipeline and the units declared, with the method, by the adapter. The generator fills only `record_id`, the derived `artifact_state` and the references between records. `text_hash`, `raw_bytes` and `bytes_uri` are never exported.
 
@@ -414,7 +416,7 @@ A failed attempt that fits no class makes the generator refuse, not count it und
 
 **D10. Two numbers and their source, per record.** Each derived-text record carries `unit`, `units_extracted`, `units_declared` and `declared_by` (`source` with the locator of the count, a declared second method `method_id@version`, `not_measured`, or `not_applicable` for a text that is not the text of the act), as written under D10. Coverage is reported as the two numbers, never as a ratio alone. The corpus-level report, in the classes of `declared_by`, lands in `docs/SCOPE.md` with the implementation (F7).
 
-**D11. JSON Schema 2020-12; a signed header and JSON Lines records.** `manifest.json` lists every records file with its sha256, length and record count; each line of a records file is the RFC 8785 form of one record, in the order given under D11. The schema allows ASCII keys and integers only, so that the Python serialisation given under D11 is expected to equal the RFC 8785 form, and an equivalence test pins it, lone surrogate included. The header names its schema `law7-manifest` with a version: a minor version adds a field, a major version removes or redefines one, and a reader refuses an unknown major version.
+**D11. JSON Schema 2020-12; a signed header and JSON Lines records.** `manifest.json` lists every records file with its sha256, length and record count; each line of a records file is the RFC 8785 form of one record, in the order given under D11. The schema allows ASCII keys and integers only, so that the Python serialisation given under D11 is expected to equal the RFC 8785 form, and an equivalence test pins it, lone surrogate included. The header names its schema `law7-manifest` with a version: a minor version adds a field, and a major version removes or redefines one. A reader validates a manifest against the schema of the exact version named in its header; if it does not have that version, a newer minor version included, it refuses with a named error (for example `schema_version_unknown: 0.1, have 0.0`) and never skips unknown keys silently, because D7 forbids unknown keys and D12 relies on that to keep certificate fields out. So an older verifier cannot read a newer manifest until it is updated.
 
 **D12. No certificate field.** A signature check in the manifest carries its statuses, its reason, the verifier `id@version`, `verified_at`, and the two algorithm identifiers read from the signature's `SignerInfo`; nothing else of `signer_observed` is exported. The guards listed under D12 apply to every release.
 
@@ -427,12 +429,12 @@ A failed attempt that fits no class makes the generator refuse, not count it und
 
 ### Follow-up tasks
 
-Work that implements the decision, read at commit `8096ffc`.
+Work that implements the decision, read at commit `24db3c1`.
 
 | # | Task | Where |
 |---|---|---|
 | F1 | Migration: `final_uri` and `redirect_chain` on `source_retrievals` and on `source_artifacts` (D8), with the next free migration number. | `docker/postgres/migrations/`; issue #110 |
-| F2 | The capture tool reads the redirect history and final URL instead of discarding them. | `scripts/tools/provenance/capture_sample.py:493-498` |
+| F2 | The capture tool reads the redirect history and final URL instead of discarding them. | `scripts/tools/provenance/capture_sample.py:505-510` |
 | F3 | Signing key, backup key, signed `allowed_signers` with its own `sequence` (D3.1), fingerprint in `README.md` and `SECURITY.md`; a procedure naming OpenSSH 8.7 or later and converting every time to `YYYYMMDDHHMMSSZ`. Before the procedure is published, `-O verify-time` is checked on OpenSSH 8.7 and 8.8, and what that shows for the minimum is recorded (*Still open*). | repository root |
 | F4 | Header and record JSON Schemas, with tests: each required key missing fails, and a derived record without an extractor version fails (the two cases of issue #105 step 5); an extra key (a certificate field) fails (added by D12). | new |
 | F5 | The generator (D13), its determinism test, the RFC 8785 equivalence test of D11, lone surrogate included, and the failure counters of D6.1 by their closed classes, with a test that an attempt fitting no class makes the generator refuse. | new |
@@ -450,7 +452,7 @@ Work that implements the decision, read at commit `8096ffc`.
 - Easier: issues #106 and #107 get fixed field names, and ADR 0002's open points are closed.
 - Harder: each release needs the offline key, a signed tag, a workflow run and an approval; a Sigstore outage delays a release.
 - Harder: the second check needs cosign or sigstore-python and a Sigstore trusted root obtained beforehand.
-- Harder: adding a field to a record needs a schema version.
+- Harder: adding a field to a record needs a schema version, and an older verifier refuses a manifest of a newer version, minor included, until it is updated (D11).
 - Given up for now: freeze protection and thresholds; signer details in the manifest (D12); an SLSA build-provenance claim, since the manifest is not built in CI.
 
 ## Confirmation
