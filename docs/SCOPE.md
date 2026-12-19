@@ -38,7 +38,7 @@ Two probes on 2026-09-14 draw the same border. The founding acts of 21 of the 23
 | after ~2012, regional | yes | yes (sampled) |
 | after ~2012, federal | yes | not served (sampled) |
 
-Consequences: for 22 of the 23 codes "signed" is unreachable in principle; a reconstruction of a code as of a date before the horizon rests on an unverifiable foundation (the base text and the early amendments), and because amendments address the text textually, an error in that foundation propagates silently through every later step. The horizon is a property of each country adapter, not a general assumption. Available and signed are the two parts of the *anchored* state (§1.3).
+Consequences: for 22 of the 23 codes "signed" is unreachable in principle; a reconstruction of a code as of a date before the horizon rests on an unverifiable foundation (the base text and the early amendments), and because amendments address the text textually, an error in that foundation propagates silently through every later step. The horizon is declared by each official source of a country adapter, per artifact type (`anchor_horizon`, [ADR 0002](adr/0002-source-adapter-contract-v0.md)), not a general assumption. Available and signed are the two parts of the *anchored* state (§1.3).
 
 ### 1.2 Official bytes and derived text
 
