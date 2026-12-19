@@ -31,7 +31,6 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup, CData, NavigableString
@@ -1148,7 +1147,7 @@ _BLOCK_TAGS = ["h3", "h4", "p", "div"]
 _ARTICLE_HEADING = re.compile(r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", re.IGNORECASE)
 _STRUCTURAL_HEADING = re.compile(
     r"^(?i:Раздел|Подраздел|Глава|§)\s+(?:(?i:[IVXLCDM]+)|\d+(?:[.\-]\d+)*)"
-    r"(?:\.\s+\S|(?![.\-\d])\s+[А-ЯЁ])"
+    r"(?:\.\s+\S|(?![.\-\d])\s+[А-ЯЁ][^\n]*[^.\n]$)"
 )
 
 # Standalone UI lines that can appear as leaf blocks inside reader_*_body.
@@ -1177,11 +1176,11 @@ _UI_PATTERNS = (
     r"^Дата вступления в силу(?::.*)?$",
     r"^или дата принятия(?::.*)?$",
     r"^(Введите запрос|Искать на сайте|Найти)$",
-    r"^Официальный портал правовой информации(?:\s+\S.*)?$",
+    r"^Официальный портал правовой информации(?:\s+(?:https?://)?\S+\.\S+)?$",
     # Footer and administrative
     r"^\d{4}\s+год\.?$",
     r"^Администрация Президента России(?:[,\s]+\d{4}.*)?$",
-    r"^Официальный сайт президента России(?:\s+\S.*)?$",
+    r"^Официальный сайт президента России(?:\s+(?:https?://)?\S+\.\S+)?$",
     r"^Для СМИ$",
     r"^Специальная версия для людей с ограниченными возможностями$",
     r"^Правовая и техническая информация$",
@@ -2394,15 +2393,8 @@ class BaseCodeImporter:
                 article_match = _ARTICLE_HEADING.match(heading_text)
                 if article_match:
                     if article_match.group(1) == current_article["article_number"]:
-                        current_article = {
-                            "article_number": article_match.group(1),
-                            "_printed_number": element.has_attr("data-law7-printed-number"),
-                            "article_title": heading_text,
-                            "article_text": "",
-                        }
-                        current_paragraphs = []
-                        self._expected_paragraph_num = 1
-                        start_index = idx + 1
+                        current_article = None
+                        start_index = idx
                     break
 
         checking_page_overlap = bool(is_continuation and current_article and current_paragraphs)
