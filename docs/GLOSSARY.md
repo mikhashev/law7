@@ -170,6 +170,12 @@ that owns it.
   by a counted noun, an "N of M", a percentage, or a bare large number outside a citation is a
   violation; digits inside dates, act and article numbers, versions and years of cited documents
   are not.
+- **One row per word** (the rule at the top of this file): a term may have a row in only one place
+  in the tables of §1–§4. A second row for it, in another section or in the same one, is a
+  violation — a row that moves from §4 to §2 leaves nothing behind. Each bold span of the first
+  cell is a term, and names inside one span separated by ` / ` count each; glosses in parentheses
+  are not compared. Backticks, quotes and case are ignored; underscores are not, so the field
+  `anchor_horizon` and the concept *anchor horizon* are two terms.
 - **Liveness of a URL is not checked and is not promised.** Which official links survive is what
   the anchor reconnaissance measures; the checker validates the form of a citation, never that the
   link opens. The URLs in §3 answered on 2026-09-14; that is a measurement, not a guarantee.

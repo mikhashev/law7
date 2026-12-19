@@ -25,7 +25,11 @@ glossary's section 5 ("How this file is checked") mechanically:
      number, a version, a cited year, an arXiv id) are flagged too, even
      with no count noun nearby;
   4. every relative markdown link in the file must resolve to an existing
-     file (and heading anchor, if one is given).
+     file (and heading anchor, if one is given);
+  5. one row per term: a term may have a row in only one place in the
+     tables of sections 1-4 -- a second row for it, in another section or
+     in the same one, is a violation (see ``extract_terms`` for what counts
+     as a term).
 
 It does not fetch anything over the network: official URLs are checked for
 shape only, never for liveness (see the glossary's own note on this).
@@ -203,6 +207,78 @@ def parse_table(lines: list[str], start: int, end: int):
             return header, rows
         i += 1
     return [], []
+
+
+# ---------------------------------------------------------------------------
+# One row per term
+# ---------------------------------------------------------------------------
+
+_BOLD_SPAN_RE = re.compile(r"\*\*(.+?)\*\*")
+_TERM_ALTERNATIVE_SPLIT_RE = re.compile(r"\s+/\s+")
+_TERM_MARKUP_RE = re.compile(r"[`*]")
+_TERM_QUOTES = "\"'\xab\xbb“”‘’"
+
+
+def _normalise_term(text: str) -> str:
+    text = _TERM_MARKUP_RE.sub("", text)
+    text = " ".join(text.split())
+    return text.strip(_TERM_QUOTES + " ").casefold()
+
+
+def extract_terms(cell: str) -> list[str]:
+    """Return the normalised terms a row's first cell names.
+
+    Each bold span (``**...**``) is a term, so ``**`source_id`** and
+    **`source_doc_id`**`` names two. Inside one span, names separated by
+    `` / `` are alternative names of the same row and each counts
+    (``**TAF / TUF**`` names ``taf`` and ``tuf``). Text outside the bold
+    spans -- a Russian gloss, a column name in parentheses -- is a gloss,
+    not a term, and is not compared. Backticks, asterisks, surrounding
+    quotes and case are ignored and whitespace is collapsed; underscores are
+    kept, so the field ``anchor_horizon`` and the concept ``anchor horizon``
+    stay two terms. A cell with no bold span is taken whole.
+    """
+    spans = _BOLD_SPAN_RE.findall(cell) or [cell]
+    terms: list[str] = []
+    for span in spans:
+        for name in _TERM_ALTERNATIVE_SPLIT_RE.split(span):
+            term = _normalise_term(name)
+            if term and term not in terms:
+                terms.append(term)
+    return terms
+
+
+def find_duplicate_terms(lines: list[str], sections: dict[int, tuple[int, int]]) -> list[Violation]:
+    """Rule 5: flag every row that names a term an earlier row already has.
+
+    Covers the tables of sections 1-4, so a term with a row in section 2 and
+    a stale copy in section 4 fails, as does the same term twice in one
+    section. The later row is reported, naming the line of the first.
+    """
+    first_seen: dict[str, tuple[int, int]] = {}
+    violations: list[Violation] = []
+    for sec_num in (1, 2, 3, 4):
+        if sec_num not in sections:
+            continue
+        start, end = sections[sec_num]
+        _header, rows = parse_table(lines, start, end)
+        for line_no, cells in rows:
+            if not cells:
+                continue
+            for term in extract_terms(cells[0]):
+                if term in first_seen:
+                    first_line, first_sec = first_seen[term]
+                    violations.append(
+                        Violation(
+                            line_no,
+                            f"'{term}': term already has a row at line {first_line} "
+                            f"(section {first_sec}); one row per word -- merge or "
+                            "remove one of them",
+                        )
+                    )
+                else:
+                    first_seen[term] = (line_no, sec_num)
+    return violations
 
 
 # ---------------------------------------------------------------------------
@@ -870,11 +946,14 @@ def check_glossary(path: Path, base_dir: Path) -> tuple[list[Violation], list[di
             for problem in find_number_violations(meaning):
                 violations.append(Violation(line_no, f"'{term}': {problem}"))
 
-    # Rule 5: every relative markdown link anywhere in the file must resolve.
+    # Rule 4: every relative markdown link anywhere in the file must resolve.
     for line_no, _text, url in find_links(lines):
         ok, reason = resolve_link(url, base_dir, path)
         if not ok:
             violations.append(Violation(line_no, f"broken link '{url}': {reason}"))
+
+    # Rule 5: one row per term, across the tables of sections 1-4.
+    violations.extend(find_duplicate_terms(lines, sections))
 
     violations.sort(key=lambda v: v.line)
     return violations, verbose_rows
