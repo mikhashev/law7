@@ -83,7 +83,7 @@ Measure where automated consolidation succeeds and where it breaks, rather than 
 **Open work (country adapter contract):** epic [issue #120](https://github.com/mikhashev/law7/issues/120) and issues labelled [`country-adapters`](https://github.com/mikhashev/law7/issues?q=is%3Aopen+label%3Acountry-adapters).
 
 1. **Canonical identifiers & Akoma Ntoso export:** Add ELI/AKN-style URIs alongside private `code_id` keys and export consolidated code versions as XSD-valid Akoma Ntoso XML (laying the foundation for structured cross-references between articles, laws, and court practice).
-2. **Country adapter contract:** Finalize the jurisdiction adapter interface (including `anchor_horizon`, declared per official source and per artifact type as [ADR 0002](adr/0002-source-adapter-contract-v0.md) decided) in an [ADR](adr/README.md) based on Russia and the `legalize-uk` verification experience.
+2. **Country adapter contract:** Decided in [ADR 0002](adr/0002-source-adapter-contract-v0.md), based on Russia and the `legalize-uk` verification experience: the jurisdiction adapter interface, including `anchor_horizon`, declared per official source and per artifact type.
 
 ---
 
