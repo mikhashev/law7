@@ -6,6 +6,7 @@
 import pg, { Pool, PoolClient } from 'pg';
 import { config } from '../config.js';
 import {
+  COUNTRY_CODE_PATTERN,
   CountryMismatchError,
   CountryRequiredError,
   InvalidCountryCodeError,
@@ -286,7 +287,7 @@ export async function getDocumentsByDateRange(
 }
 
 /** Two ASCII letters, either case: the shape of an ISO 3166-1 alpha-2 code. */
-const COUNTRY_CODE_SHAPE = /^[A-Za-z]{2}$/;
+const COUNTRY_CODE_SHAPE = new RegExp(COUNTRY_CODE_PATTERN);
 
 /**
  * Get country ID from country code (ISO 3166-1 alpha-2)
@@ -327,7 +328,9 @@ type FtsConfig = { readonly name: string; readonly [ftsConfigChecked]: true };
  * @throws InvalidFtsConfigError otherwise
  */
 async function checkFtsConfig(country: string, stored: string): Promise<FtsConfig> {
-  if (!FTS_CONFIG_NAME.test(stored)) {
+  // RegExp.test coerces its argument, and "null" or "undefined" match the
+  // pattern; a value that is not a string is refused here, before any query.
+  if (typeof stored !== 'string' || !FTS_CONFIG_NAME.test(stored)) {
     throw new InvalidFtsConfigError(country, stored, 'pattern');
   }
   const known = await query(

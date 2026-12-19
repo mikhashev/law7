@@ -6,6 +6,14 @@
  */
 
 /**
+ * Two ASCII letters, either case: the shape of an ISO 3166-1 alpha-2 code, as
+ * a pattern string (for a JSON inputSchema and zod) that the database lookup
+ * also compiles, so the two checks cannot drift apart. Kept here because this
+ * module has no imports, so both the tools and postgres.ts can use it.
+ */
+export const COUNTRY_CODE_PATTERN = '^[A-Za-z]{2}$';
+
+/**
  * A country_code was requested that is not in the `countries` table.
  *
  * Searching without the country filter instead would answer for every country

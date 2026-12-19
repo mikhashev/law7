@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import { COUNTRY_CODE_PATTERN } from '../db/country-errors.js';
 
 /**
  * A string field that also accepts a number.
@@ -39,8 +40,11 @@ export function articleNumber(description: string) {
   );
 }
 
-/** Two ASCII letters, either case: the shape of an ISO 3166-1 alpha-2 code. */
-export const COUNTRY_CODE_PATTERN = '^[A-Za-z]{2}$';
+/**
+ * Two ASCII letters, either case: the shape of an ISO 3166-1 alpha-2 code.
+ * Defined once in db/country-errors.ts, which the database lookup also uses.
+ */
+export { COUNTRY_CODE_PATTERN };
 
 /**
  * A country code as two ASCII letters (ISO 3166-1 alpha-2), case-insensitive,
