@@ -73,7 +73,7 @@ interface RegisteredTool {
   handler: AnyToolHandler;
 }
 
-/** Name of the tool that runs the Python ingestion pipeline and writes to the database. */
+/** Name of the tool that runs the Python kremlin.ru search; it stores nothing without a publication.pravo.gov.ru eoNumber. */
 export const INGEST_TOOL_NAME = 'fetch-and-ingest';
 
 /**

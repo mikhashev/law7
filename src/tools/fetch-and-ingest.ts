@@ -23,7 +23,7 @@ export const FetchAndIngestInputSchema = z.object({
   doc_type: z.enum(['', '1', '3', '4', '5', '6', '7', '8']).optional().default('').describe(
     'Document type filter: "" = All, "1" = Code, "3" = Decree, "4" = Order, "5" = Federal Law, "6" = Constitutional Federal Law, "7" = Message, "8" = Constitutional Amendment'
   ),
-  max_results: z.number().optional().default(10).describe('Maximum number of results to fetch and ingest'),
+  max_results: z.number().optional().default(10).describe('Maximum number of documents to find and show'),
   persist: z.boolean().optional().default(true).describe('Whether to try to store the documents (none is stored without an eoNumber; false for preview only)'),
   fetch_content: z.boolean().optional().default(true).describe('Whether to fetch full text content (set false for faster metadata-only search)'),
   search_mode: z.enum(['text', 'title']).optional().default('text').describe(

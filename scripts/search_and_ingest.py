@@ -307,7 +307,7 @@ def ingest_document(
         title: Document title
         full_text: Full text content
         doc_type: Kremlin document type code
-        persist: Whether to save to database
+        persist: Whether to try to store; nothing without an eoNumber is stored
         pravo_nd: pravo.gov.ru nd parameter (if found); reported, never stored as an identifier
         eo_number: the document's publication.pravo.gov.ru eoNumber, when the caller has one
 
@@ -412,13 +412,14 @@ def search_and_ingest(
     search_mode: str = "text"
 ) -> Dict[str, Any]:
     """
-    Search kremlin.ru and ingest results into law7 database.
+    Search kremlin.ru and show the results; a document is stored only under a
+    16-digit publication.pravo.gov.ru eoNumber, which kremlin.ru does not supply.
 
     Args:
         query: Search query in Russian
         doc_type: Kremlin document type filter
         max_results: Maximum number of results to process
-        persist: Whether to save to database
+        persist: Whether to try to store; nothing without an eoNumber is stored
         fetch_content: Whether to fetch full text content
         search_mode: "text" for full-text search, "title" for title-only search
 
@@ -511,7 +512,7 @@ def main():
     parser.add_argument(
         "--no-persist",
         action="store_true",
-        help="Don't save to database (dry run)"
+        help="Do not try to store anything (no document without an eoNumber is stored either way)"
     )
     parser.add_argument(
         "--no-content",
