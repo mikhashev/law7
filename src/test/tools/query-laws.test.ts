@@ -200,6 +200,31 @@ describe('query-laws tool', () => {
     });
   });
 
+  describe('document ID (ADR 0004 G6)', () => {
+    it('prints a missing eoNumber as none, never as null', async () => {
+      vi.mocked(searchDocuments).mockResolvedValue([
+        { eo_number: null, title: 'A record of another source', full_text: 'text' },
+      ] as any);
+
+      const result = await executeQueryLaws({ country_code: 'GB', query: 'tax', max_results: 10 });
+
+      expect(result).toContain(
+        'ID: none (no publication.pravo.gov.ru eoNumber; get-law cannot retrieve this document)'
+      );
+      expect(result).not.toContain('null');
+    });
+
+    it('prints an eoNumber exactly as stored', async () => {
+      vi.mocked(searchDocuments).mockResolvedValue([
+        { eo_number: '0001202601170001', title: 'Закон', full_text: 'текст' },
+      ] as any);
+
+      const result = await executeQueryLaws({ country_code: 'RU', query: 'закон', max_results: 10 });
+
+      expect(result).toContain('---\nID: 0001202601170001\n**Закон**');
+    });
+  });
+
   describe('Tool metadata', () => {
     it('describes PostgreSQL Russian FTS and OR fallback without claiming trigrams', () => {
       expect(queryLawsTool.description).toContain('to_tsvector');

@@ -9,6 +9,7 @@ import { searchDocuments } from '../db/postgres.js';
 import { UnknownCountryCodeError } from '../db/country-errors.js';
 import { countryCode, COUNTRY_CODE_PATTERN } from './schema-utils.js';
 import { formatUnknownCountryCode } from './country-refusal.js';
+import { formatDocumentId } from './document-id.js';
 
 // Input schema for query-laws tool
 export const QueryLawsInputSchema = z.object({
@@ -89,7 +90,7 @@ export async function executeQueryLaws(input: QueryLawsInput): Promise<string> {
 
   for (const doc of results) {
     output += `---\n`;
-    output += `ID: ${doc.eo_number}\n`;
+    output += `ID: ${formatDocumentId(doc.eo_number)}\n`;
     output += formatDocument(doc);
     output += `\n\n`;
   }
