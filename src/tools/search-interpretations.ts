@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { query as dbQuery } from '../db/postgres.js';
 
@@ -30,57 +31,46 @@ function formatInterpretation(doc: any): string {
     parts.push(`**${doc.title}**`);
   }
 
-  parts.push(`Ведомство: ${doc.agency_name_short}`);
+  parts.push(`Agency: ${doc.agency_name_short}`);
 
   if (doc.document_type) {
-    const typeMap: Record<string, string> = {
-      'letter': 'Письмо',
-      'guidance': 'Разъяснение',
-      'instruction': 'Инструкция',
-      'explanation': 'Пояснение',
-    };
-    parts.push(`Тип: ${typeMap[doc.document_type] || doc.document_type}`);
+    parts.push(`Type: ${doc.document_type}`);
   }
 
   if (doc.document_number) {
-    parts.push(`Номер: ${doc.document_number}`);
+    parts.push(`Number: ${doc.document_number}`);
   }
 
   if (doc.document_date) {
-    const date = new Date(doc.document_date).toLocaleDateString('ru-RU');
-    parts.push(`Дата: ${date}`);
+    const date = formatIsoDate(doc.document_date);
+    parts.push(`Date: ${date}`);
   }
 
   if (doc.legal_topic) {
-    parts.push(`Тема: ${doc.legal_topic}`);
+    parts.push(`Topic: ${doc.legal_topic}`);
   }
 
   if (doc.binding_nature) {
-    const natureMap: Record<string, string> = {
-      'official': 'Официальное',
-      'informational': 'Информационное',
-      'recommendation': 'Рекомендательное',
-    };
-    parts.push(`Характер: ${natureMap[doc.binding_nature] || doc.binding_nature}`);
+    parts.push(`Binding Nature: ${doc.binding_nature}`);
   }
 
   if (doc.question) {
-    parts.push(`\nВопрос:\n${doc.question}`);
+    parts.push(`\nQuestion:\n${doc.question}`);
   }
 
   if (doc.answer) {
-    parts.push(`\nОтвет:\n${doc.answer}`);
+    parts.push(`\nAnswer:\n${doc.answer}`);
   }
 
   if (doc.related_laws) {
     const laws = Object.entries(doc.related_laws)
       .map(([law, refs]) => `${law}: ${(refs as string[]).join(', ')}`)
       .join('; ');
-    parts.push(`\nСвязанные нормы:\n${laws}`);
+    parts.push(`\nRelated Provisions:\n${laws}`);
   }
 
   if (doc.source_url) {
-    parts.push(`\nИсточник: ${doc.source_url}`);
+    parts.push(`\nSource: ${doc.source_url}`);
   }
 
   return parts.join('\n');

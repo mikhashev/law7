@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { articleNumber } from './schema-utils.js';
+import { compilePattern, loadCountryConfig } from './country-config.js';
 import { formatIsoDate, hasAppliedAct, type CodeArticleVersion, type AmendmentChain } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -30,16 +31,33 @@ export type GetArticleVersionInput = z.infer<typeof GetArticleVersionInputSchema
  * Some base imports kept only the publisher's amendment notes. Match complete
  * notes with an act citation so a provision containing one is still returned.
  */
-function formatArticleBody(text: string | null, repealed: boolean, imported: boolean): string[] {
+function formatArticleBody(text: string | null, repealed: boolean, imported: boolean, country: string | undefined): string[] {
   const stored = text ?? '';
+  const patterns = country ? loadCountryConfig(country)?.patterns : undefined;
+  const notes = patterns ? [...patterns.editorialNotes, ...patterns.amendmentNotes, ...patterns.repealNotices] : [];
+  if (notes.length === 0) {
+    return ['## Stored article text',
+      `No text recognition rules configured for ${country ?? 'the unidentified country'}.`, '', stored];
+  }
   const body = stored.trim();
   const normalized = body.replace(/\s+/gu, ' ');
-  const note = /\((?:(?:Наименование в редакции|Статья в редакции|В редакции) Федерального закона|Дополнение стать[её]й [-–—] Федеральный закон|(?:Статья (?:утратила силу|исключена)|Утратила силу) [-–—] (?:Федеральный закон|Таможенный кодекс Российской Федерации)) от \d{2}\.\d{2}\.\d{4} № ?\d+-ФЗ\)/gu;
-  if (normalized.replace(note, '').trim()) {
+
+  // Match each rule against the original normalized text. Removing one note
+  // must not create a new match by joining previously separated fragments.
+  const matches = notes.flatMap(rule => [...normalized.matchAll(compilePattern(rule, true))]);
+  matches.sort((a, b) => a.index - b.index);
+  let end = 0;
+  for (const match of matches) {
+    if (match.index > end && normalized.slice(end, match.index).trim()) {
+      return [imported ? '## Stored article text' : '## Full Text', stored];
+    }
+    end = Math.max(end, match.index + match[0].length);
+  }
+  if (normalized.slice(end).trim()) {
     return [imported ? '## Stored article text' : '## Full Text', stored];
   }
 
-  if (repealed || /\((?:Статья (?:утратила силу|исключена)|Утратила силу) /u.test(normalized)) {
+  if (repealed || patterns?.repealNotices.some(rule => compilePattern(rule).test(normalized))) {
     return ['## Repeal notice', body || 'The stored record flags this article as repealed.'];
   }
 
@@ -55,6 +73,7 @@ function formatArticle(
   article: CodeArticleVersion,
   codeId: string,
   appliedActs: ReadonlySet<string>,
+  country: string | undefined,
   amendmentChain?: AmendmentChain
 ): string {
   const parts: string[] = [];
@@ -70,7 +89,7 @@ function formatArticle(
   if (article.is_repealed) {
     badges.push('[REPEALED]');
     if (article.repealed_date) {
-      badges.push(`repealed on ${formatDate(article.repealed_date)}`);
+      badges.push(`repealed on ${formatIsoDate(article.repealed_date)}`);
     }
   } else if (imported) {
     badges.push('[IMPORTED TEXT]');
@@ -101,19 +120,19 @@ function formatArticle(
     parts.push('- Effective date of this wording: unverified');
     parts.push('- Completeness of imported text: unverified');
   } else {
-    parts.push(`- **Version Date**: ${formatDate(article.version_date)}`);
+    parts.push(`- **Version Date**: ${formatIsoDate(article.version_date)}`);
     parts.push(`- **Status**: ${article.is_current ? 'Current' : 'Historical'}`);
   }
 
   if (article.is_repealed) {
-    parts.push(`- **Repealed**: Yes${article.repealed_date ? ` (${formatDate(article.repealed_date)})` : ''}`);
+    parts.push(`- **Repealed**: Yes${article.repealed_date ? ` (${formatIsoDate(article.repealed_date)})` : ''}`);
   }
 
   if (article.amendment_eo_number) {
     const label = imported ? 'Recorded act number' : 'Source Amendment';
     parts.push(`- **${label}**: ${article.amendment_eo_number}`);
     if (article.amendment_date && !imported) {
-      parts.push(`- **Amendment Date**: ${formatDate(article.amendment_date)}`);
+      parts.push(`- **Amendment Date**: ${formatIsoDate(article.amendment_date)}`);
     }
   }
 
@@ -123,7 +142,7 @@ function formatArticle(
 
   parts.push('');
 
-  parts.push(...formatArticleBody(article.article_text, article.is_repealed, imported));
+  parts.push(...formatArticleBody(article.article_text, article.is_repealed, imported, country));
   parts.push('');
 
   // Amendment chain
@@ -141,7 +160,7 @@ function formatArticle(
         parts.push('### [IMPORTED TEXT]', `- **Stored record date**: ${formatIsoDate(version.version_date)}`);
       } else {
         const isCurrent = version.is_current ? ' [CURRENT]' : '';
-        parts.push(`### ${formatDate(version.version_date)}${isCurrent}`);
+        parts.push(`### ${formatIsoDate(version.version_date)}${isCurrent}`);
       }
 
       if (version.amendment_eo_number) {
@@ -150,7 +169,7 @@ function formatArticle(
       }
 
       if (version.is_repealed) {
-        parts.push(`- **Status**: Repealed${version.repealed_date ? ` (${formatDate(version.repealed_date)})` : ''}`);
+        parts.push(`- **Status**: Repealed${version.repealed_date ? ` (${formatIsoDate(version.repealed_date)})` : ''}`);
       }
 
       // Text preview
@@ -164,15 +183,6 @@ function formatArticle(
   }
 
   return parts.join('\n');
-}
-
-/**
- * Format date for display
- */
-function formatDate(date: Date | string | null): string {
-  if (!date) return 'N/A';
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('ru-RU');
 }
 
 /**
@@ -513,7 +523,7 @@ export async function executeGetArticleVersion(input: GetArticleVersionInput): P
     output += `# ${codeStructure.code.name} (${codeStructure.code.short_name || codeStructure.code.code})\n\n`;
   }
 
-  output += formatArticle(article, code_id, appliedActs, amendmentChain);
+  output += formatArticle(article, code_id, appliedActs, codeStructure?.code?.country_code, amendmentChain);
 
   return output;
 }

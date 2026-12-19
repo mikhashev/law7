@@ -99,6 +99,8 @@ describe('trace-amendment-history tool', () => {
   describe('executeTraceAmendmentHistory function - Article level', () => {
     const mockCodeStructure = {
       code: {
+        country_id: 1,
+        country_code: 'RU',
         code: 'GK_RF',
         name: 'Гражданский кодекс',
         short_name: 'ГК РФ',
@@ -251,8 +253,10 @@ describe('trace-amendment-history tool', () => {
       const result = await executeTraceAmendmentHistory(TraceAmendmentHistoryInputSchema.parse(input));
 
       // First version in output should be the latest (2023)
-      const firstVersionIndex = result.indexOf('15.01.2023');
-      const secondVersionIndex = result.indexOf('01.01.2020');
+      const firstVersionIndex = result.indexOf('2023-01-15');
+      const secondVersionIndex = result.indexOf('2020-01-01');
+      expect(firstVersionIndex).toBeGreaterThanOrEqual(0);
+      expect(secondVersionIndex).toBeGreaterThanOrEqual(0);
       expect(firstVersionIndex).toBeLessThan(secondVersionIndex);
     });
 
@@ -310,6 +314,8 @@ describe('trace-amendment-history tool', () => {
     it('should refuse with "Code not imported" when the code holds no articles at all', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue({
         code: {
+          country_id: 1,
+          country_code: 'RU',
           code: 'KAS_RF',
           name: 'Кодекс административного судопроизводства',
           short_name: 'КАС РФ',
@@ -475,6 +481,8 @@ describe('trace-amendment-history tool', () => {
   describe('executeTraceAmendmentHistory function - Code level', () => {
     const mockCodeStructure = {
       code: {
+        country_id: 1,
+        country_code: 'RU',
         code: 'TK_RF',
         name: 'Трудовой кодекс',
         short_name: 'ТК РФ',

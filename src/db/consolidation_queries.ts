@@ -17,8 +17,9 @@ import type {
  */
 export async function getConsolidatedCodes(): Promise<ConsolidatedCode[]> {
   const text = `
-    SELECT * FROM consolidated_codes
-    ORDER BY code ASC
+    SELECT cc.*, c.code AS country_code FROM consolidated_codes cc
+    JOIN countries c ON c.id = cc.country_id
+    ORDER BY cc.code ASC
   `;
   return query<ConsolidatedCode>(text);
 }
@@ -28,8 +29,9 @@ export async function getConsolidatedCodes(): Promise<ConsolidatedCode[]> {
  */
 export async function getConsolidatedCode(codeId: string): Promise<ConsolidatedCode | null> {
   const text = `
-    SELECT * FROM consolidated_codes
-    WHERE code = $1
+    SELECT cc.*, c.code AS country_code FROM consolidated_codes cc
+    JOIN countries c ON c.id = cc.country_id
+    WHERE cc.code = $1
   `;
   const results = await query<ConsolidatedCode>(text, [codeId]);
   return results[0] || null;

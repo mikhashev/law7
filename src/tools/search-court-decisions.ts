@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { query as dbQuery } from '../db/postgres.js';
 
@@ -26,52 +27,39 @@ export type SearchCourtDecisionsInput = z.infer<typeof SearchCourtDecisionsInput
 function formatCourtDecision(doc: any): string {
   const parts: string[] = [];
 
-  parts.push(`**${doc.title || 'Без названия'}**`);
+  parts.push(`**${doc.title || 'Untitled'}**`);
 
-  if (doc.court_type === 'supreme') {
-    parts.push(`Суд: Верховный Суд РФ`);
-  } else if (doc.court_type === 'constitutional') {
-    parts.push(`Суд: Конституционный Суд РФ`);
+  if (doc.court_type) {
+    parts.push(`Court Type: ${doc.court_type}`);
   }
 
   if (doc.decision_type) {
-    const typeMap: Record<string, string> = {
-      'plenary_resolution': 'Постановление Пленума',
-      'ruling': 'Постановление',
-      'determination': 'Определение',
-      'review': 'Обзор',
-    };
-    parts.push(`Тип: ${typeMap[doc.decision_type] || doc.decision_type}`);
+    parts.push(`Type: ${doc.decision_type}`);
   }
 
   if (doc.case_number) {
-    parts.push(`Номер дела: ${doc.case_number}`);
+    parts.push(`Case Number: ${doc.case_number}`);
   }
 
   if (doc.decision_date) {
-    const date = new Date(doc.decision_date).toLocaleDateString('ru-RU');
-    parts.push(`Дата: ${date}`);
+    const date = formatIsoDate(doc.decision_date);
+    parts.push(`Date: ${date}`);
   }
 
   if (doc.binding_nature) {
-    const natureMap: Record<string, string> = {
-      'mandatory': 'Обязательный',
-      'persuasive': 'Рекомендательный',
-      'informational': 'Информационный',
-    };
-    parts.push(`Характер: ${natureMap[doc.binding_nature] || doc.binding_nature}`);
+    parts.push(`Binding Nature: ${doc.binding_nature}`);
   }
 
   if (doc.legal_issues && doc.legal_issues.length > 0) {
-    parts.push(`\nПравовые вопросы:\n${doc.legal_issues.map((q: string) => `• ${q}`).join('\n')}`);
+    parts.push(`\nLegal Issues:\n${doc.legal_issues.map((q: string) => `• ${q}`).join('\n')}`);
   }
 
   if (doc.summary) {
-    parts.push(`\nКраткое содержание:\n${doc.summary}`);
+    parts.push(`\nSummary:\n${doc.summary}`);
   }
 
   if (doc.source_url) {
-    parts.push(`\nИсточник: ${doc.source_url}`);
+    parts.push(`\nSource: ${doc.source_url}`);
   }
 
   return parts.join('\n');

@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import { numericString } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { query as dbQuery } from '../db/postgres.js';
@@ -32,24 +33,24 @@ function formatRegionalDocument(doc: any): string {
   }
 
   if (doc.region_name) {
-    parts.push(`Регион: ${doc.region_name}`);
+    parts.push(`Region: ${doc.region_name}`);
   }
 
   if (doc.document_type) {
-    parts.push(`Тип: ${doc.document_type}`);
+    parts.push(`Type: ${doc.document_type}`);
   }
 
   if (doc.document_date) {
-    const date = new Date(doc.document_date).toLocaleDateString('ru-RU');
-    parts.push(`Дата: ${date}`);
+    const date = formatIsoDate(doc.document_date);
+    parts.push(`Date: ${date}`);
   }
 
   if (doc.document_number) {
-    parts.push(`Номер: ${doc.document_number}`);
+    parts.push(`Number: ${doc.document_number}`);
   }
 
   if (doc.status) {
-    parts.push(`Статус: ${doc.status}`);
+    parts.push(`Status: ${doc.status}`);
   }
 
   if (doc.content) {
@@ -57,11 +58,11 @@ function formatRegionalDocument(doc: any): string {
     const preview = doc.content.length > 500
       ? doc.content.substring(0, 500) + '...'
       : doc.content;
-    parts.push(`\nТекст:\n${preview}`);
+    parts.push(`\nText:\n${preview}`);
   }
 
   if (doc.source_url) {
-    parts.push(`\nИсточник: ${doc.source_url}`);
+    parts.push(`\nSource: ${doc.source_url}`);
   }
 
   return parts.join('\n');

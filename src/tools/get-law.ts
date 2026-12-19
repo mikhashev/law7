@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { getDocumentByEoNumber } from '../db/postgres.js';
 import { formatDocumentId } from './document-id.js';
@@ -36,12 +37,12 @@ function formatDocument(doc: any, includeContent: boolean): string {
   }
 
   if (doc.document_date) {
-    const date = new Date(doc.document_date).toLocaleDateString('ru-RU');
+    const date = formatIsoDate(doc.document_date);
     parts.push(`- **Document Date**: ${date}`);
   }
 
   if (doc.publish_date) {
-    const date = new Date(doc.publish_date).toLocaleDateString('ru-RU');
+    const date = formatIsoDate(doc.publish_date);
     parts.push(`- **Publish Date**: ${date}`);
   }
 

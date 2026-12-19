@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { query as dbQuery } from '../db/postgres.js';
 
@@ -22,43 +23,38 @@ export type GetSupremeCourtResolutionInput = z.infer<typeof GetSupremeCourtResol
 function formatResolution(resolution: any): string {
   const parts: string[] = [];
 
-  parts.push(`**${resolution.title || 'Постановление Пленума Верховного Суда РФ'}**`);
+  parts.push(`**${resolution.title || 'Untitled'}**`);
 
   if (resolution.case_number) {
-    parts.push(`Номер: ${resolution.case_number}`);
+    parts.push(`Number: ${resolution.case_number}`);
   }
 
   if (resolution.decision_date) {
-    const date = new Date(resolution.decision_date).toLocaleDateString('ru-RU');
-    parts.push(`Дата: ${date}`);
+    const date = formatIsoDate(resolution.decision_date);
+    parts.push(`Date: ${date}`);
   }
 
   if (resolution.summary) {
-    parts.push(`\nКраткое содержание:\n${resolution.summary}`);
+    parts.push(`\nSummary:\n${resolution.summary}`);
   }
 
   if (resolution.legal_issues && resolution.legal_issues.length > 0) {
-    parts.push(`\nПравовые вопросы:\n${resolution.legal_issues.map((q: string) => `• ${q}`).join('\n')}`);
+    parts.push(`\nLegal Issues:\n${resolution.legal_issues.map((q: string) => `• ${q}`).join('\n')}`);
   }
 
   if (resolution.articles_interpreted) {
     const articles = Object.entries(resolution.articles_interpreted)
       .map(([code, articles]) => `${code}: ${(articles as string[]).join(', ')}`)
       .join('; ');
-    parts.push(`\nТолкуемые статьи:\n${articles}`);
+    parts.push(`\nInterpreted Articles:\n${articles}`);
   }
 
   if (resolution.binding_nature) {
-    const natureMap: Record<string, string> = {
-      'mandatory': 'Обязательный',
-      'persuasive': 'Рекомендательный',
-      'informational': 'Информационный',
-    };
-    parts.push(`\nХарактер: ${natureMap[resolution.binding_nature] || resolution.binding_nature}`);
+    parts.push(`\nBinding Nature: ${resolution.binding_nature}`);
   }
 
   if (resolution.source_url) {
-    parts.push(`\nИсточник: ${resolution.source_url}`);
+    parts.push(`\nSource: ${resolution.source_url}`);
   }
 
   return parts.join('\n');
@@ -123,11 +119,11 @@ export async function executeGetSupremeCourtResolution(input: GetSupremeCourtRes
     let output = `Found ${result.length} resolution(s):\n\n`;
     for (const doc of result) {
       output += `---\n`;
-      output += `**${doc.title || 'Постановление Пленума ВС РФ'}**\n`;
-      if (doc.case_number) output += `Номер: ${doc.case_number}\n`;
+      output += `**${doc.title || 'Untitled'}**\n`;
+      if (doc.case_number) output += `Number: ${doc.case_number}\n`;
       if (doc.decision_date) {
-        const date = new Date(doc.decision_date).toLocaleDateString('ru-RU');
-        output += `Дата: ${date}\n`;
+        const date = formatIsoDate(doc.decision_date);
+        output += `Date: ${date}\n`;
       }
       output += `\n`;
     }

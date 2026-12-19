@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { articleNumber } from './schema-utils.js';
+import { compilePattern, loadCountryConfig } from './country-config.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { formatIsoDate, hasAppliedAct, type AmendmentChain, type CodeArticleVersion } from '../models/ConsolidatedCode.js';
 import {
@@ -25,33 +26,25 @@ export const TraceAmendmentHistoryInputSchema = z.object({
 
 export type TraceAmendmentHistoryInput = z.infer<typeof TraceAmendmentHistoryInputSchema>;
 
-/**
- * Format date for display
- */
-function formatDate(date: Date | string | null): string {
-  if (!date) return 'N/A';
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('ru-RU');
-}
-
 function previewText(text: string): string {
   return text.length > 300 ? text.slice(0, 300) + '...' : text;
 }
 
 /** Quote the whole addition line so a subsequent revision or repeal stays attached. */
-function storedDetails(version: CodeArticleVersion, includeDetails: boolean): string[] {
+function storedDetails(version: CodeArticleVersion, includeDetails: boolean, historyNotes: RegExp[]): string[] {
   const parts: string[] = [];
   if (version.article_title) parts.push(`- **Title**: ${version.article_title}`);
   if (version.is_repealed) {
-    parts.push(`- **Repealed**: Yes${version.repealed_date ? ` (${formatDate(version.repealed_date)})` : ''}`);
+    parts.push(`- **Repealed**: Yes${version.repealed_date ? ` (${formatIsoDate(version.repealed_date)})` : ''}`);
   }
   if (!includeDetails || !version.article_text) return parts;
 
   const preview = previewText(version.article_text);
   parts.push('', '**Text**:', preview);
-  const addition = /^\(Дополнение стать[её]й\s*[-–—]\s*Федеральный\s+закон\s+от\s+\d{2}\.\d{2}\.\d{4}\s*№\s*\d+-ФЗ\)(?:\s*\((?:В редакции|Утратила силу)\s+[^()]+\))*$/u;
   for (const line of new Set(version.article_text.split(/\r?\n/u).map(line => line.trim()))) {
-    if (addition.test(line) && !preview.includes(line)) parts.push('', `**Source note from the stored text**: ${line}`);
+    if (!preview.includes(line) && historyNotes.some(pattern => pattern.test(line))) {
+      parts.push('', `**Source note from the stored text**: ${line}`);
+    }
   }
   return parts;
 }
@@ -59,14 +52,15 @@ function storedDetails(version: CodeArticleVersion, includeDetails: boolean): st
 function formatArticleAmendmentChain(
   chain: AmendmentChain,
   includeDetails: boolean,
-  appliedActs: ReadonlySet<string>
+  appliedActs: ReadonlySet<string>,
+  historyNotes: RegExp[]
 ): string {
   const parts = [`# Amendment History: Article ${chain.article_number}`, '', `**Code ID**: ${chain.code_id}`];
   const hasHistory = chain.versions.some(v => hasAppliedAct(v, appliedActs));
   if (hasHistory) {
     parts.push(`**Total Versions**: ${chain.versions.length}`, `**Amendments Applied**: ${appliedActs.size}`, '');
     if (chain.current_version && hasAppliedAct(chain.current_version, appliedActs)) {
-      parts.push(`**Current Version**: ${formatDate(chain.current_version.version_date)}`);
+      parts.push(`**Current Version**: ${formatIsoDate(chain.current_version.version_date)}`);
     } else if (!chain.current_version) {
       parts.push('**Current Version**: None (article may be repealed)');
     }
@@ -81,15 +75,15 @@ function formatArticleAmendmentChain(
   for (const version of newestFirst) {
     if (hasAppliedAct(version, appliedActs)) {
       const status = version.is_current ? ' [CURRENT]' : '';
-      parts.push('', `### ${formatDate(version.version_date)}${status}${version.is_repealed ? ' [REPEALED]' : ''}`, '',
+      parts.push('', `### ${formatIsoDate(version.version_date)}${status}${version.is_repealed ? ' [REPEALED]' : ''}`, '',
         `- **Amendment**: ${version.amendment_eo_number}`,
         `- **Status**: ${version.is_current ? 'Current' : 'Historical'}`);
-      if (version.amendment_date) parts.push(`- **Amendment Date**: ${formatDate(version.amendment_date)}`);
+      if (version.amendment_date) parts.push(`- **Amendment Date**: ${formatIsoDate(version.amendment_date)}`);
     } else {
       parts.push('', '### [IMPORTED TEXT]', `- **Stored record date**: ${formatIsoDate(version.version_date)}`,
         '- Effective date of this wording: unverified');
     }
-    parts.push(...storedDetails(version, includeDetails));
+    parts.push(...storedDetails(version, includeDetails, historyNotes));
   }
   return parts.join('\n');
 }
@@ -139,13 +133,13 @@ function formatCodeAmendmentHistory(
 
     parts.push(`- **Status**: ${app.status.toUpperCase()}`);
     if (app.amendment_date) {
-      parts.push(`- **Amendment Date**: ${formatDate(app.amendment_date)}`);
+      parts.push(`- **Amendment Date**: ${formatIsoDate(app.amendment_date)}`);
     }
     if (app.amendment_type) {
       parts.push(`- **Type**: ${app.amendment_type}`);
     }
     if (app.applied_at) {
-      parts.push(`- **Applied At**: ${formatDate(app.applied_at)}`);
+      parts.push(`- **Applied At**: ${formatIsoDate(app.applied_at)}`);
     }
 
     // Articles affected
@@ -252,7 +246,11 @@ export async function executeTraceAmendmentHistory(input: TraceAmendmentHistoryI
 
     const appliedActs = await getAppliedArticleActNumbers(code_id, article_number);
 
-    return formatArticleAmendmentChain(chain, include_details, appliedActs);
+    const country = codeStructure.code.country_code;
+    const historyNotes = country && include_details
+      ? loadCountryConfig(country)?.patterns.historyNotes.map(rule => compilePattern(rule)) ?? []
+      : [];
+    return formatArticleAmendmentChain(chain, include_details, appliedActs, historyNotes);
   } else {
     // Get amendment applications for entire code
     const applications = await getAmendmentApplications(code_id);

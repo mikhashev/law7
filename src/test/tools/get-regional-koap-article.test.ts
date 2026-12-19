@@ -41,7 +41,7 @@ describe('get-regional-koap-article', () => {
       GetRegionalKoapArticleInputSchema.parse({ region_id: '77', article_number: '5.35' })
     );
 
-    expect(result).toContain('Статья 5.35');
+    expect(result).toContain('Article 5.35');
     const [[sql, params]] = vi.mocked(query).mock.calls;
     expect(params).toEqual(['77', 'KOAP_MOSCOW', '5.35']);
     expect((params as unknown[]).filter((p) => COUNTRY_CODE_SHAPE.test(String(p)))).toEqual([]);

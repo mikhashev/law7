@@ -180,7 +180,7 @@ describe('get-law tool', () => {
       expect(result).toContain('0001202601170002');
     });
 
-    it('should format dates correctly in Russian locale', async () => {
+    it('should format document and publication dates as ISO calendar dates', async () => {
       vi.mocked(getDocumentByEoNumber).mockResolvedValue(mockDocument as any);
 
       const input = {
@@ -190,7 +190,8 @@ describe('get-law tool', () => {
 
       const result = await executeGetLaw(input);
 
-      expect(result).toContain('15.01.2024');
+      expect(result).toContain('**Document Date**: 2024-01-15');
+      expect(result).toContain('**Publish Date**: 2024-01-20');
     });
 
     it('should include links when available', async () => {

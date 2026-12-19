@@ -9,6 +9,8 @@
  */
 export interface ConsolidatedCode {
   id: string;
+  country_id: number;
+  country_code: string; // ISO code joined from countries by country_id
   code: string; // 'GK_RF', 'TK_RF', 'UK_RF', etc.
   name: string; // Full name in Russian
   short_name: string | null; // Short name (ГК РФ, ТК РФ)
