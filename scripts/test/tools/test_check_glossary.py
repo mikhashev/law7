@@ -5,7 +5,7 @@ Covers:
 - the checker passing on a small well-formed fixture
 - the checker failing on fixtures that exercise each violation kind
   (dangling link, bad anchor, section-1-cites-repo, number in Meaning,
-  act citation missing its number)
+  act citation missing its number, a term with two rows)
 - the GitHub heading-slug helper
 - running the checker against the scratchpad copy of the real glossary
   draft, purely to report what it currently flags (not asserted, since
@@ -22,6 +22,7 @@ from scripts.tools.check_glossary import (
     STANDARD_NAMES,
     STANDARD_URL_HOSTS,
     check_glossary,
+    extract_terms,
     find_number_violations,
     find_standard_host_violations,
     github_slug,
@@ -157,6 +158,75 @@ def test_standard_cited_with_foreign_host_is_flagged():
     ), messages
 
 
+def test_duplicate_term_across_sections_is_flagged():
+    # The rebase failure: a term keeps its row in section 2 and a stale copy
+    # in section 4. Markup differs (backticks in one, none in the other).
+    path = FIXTURES_DIR / "bad_duplicate_across_sections" / "GLOSSARY.md"
+    violations, _ = check_glossary(path, path.parent)
+    messages = [f"{v.line}: {v.message}" for v in violations]
+    assert len(violations) == 1, messages
+    assert violations[0].line == 13, messages
+    assert "'version_key': term already has a row at line 7 (section 2)" in messages[0]
+
+
+def test_duplicate_term_in_one_section_is_flagged():
+    path = FIXTURES_DIR / "bad_duplicate_in_section" / "GLOSSARY.md"
+    violations, _ = check_glossary(path, path.parent)
+    messages = [f"{v.line}: {v.message}" for v in violations]
+    assert len(violations) == 1, messages
+    assert violations[0].line == 9, messages
+    assert "'snapshot': term already has a row at line 7 (section 2)" in messages[0]
+
+
+def test_multi_term_row_sharing_one_term_is_flagged():
+    path = FIXTURES_DIR / "bad_duplicate_multi_term_row" / "GLOSSARY.md"
+    violations, _ = check_glossary(path, path.parent)
+    messages = [f"{v.line}: {v.message}" for v in violations]
+    assert len(violations) == 1, messages
+    assert violations[0].line == 14, messages
+    assert "'supersession': term already has a row at line 7 (section 2)" in messages[0]
+
+
+@pytest.mark.parametrize(
+    "cell,expected",
+    [
+        ("**official publication** (официальное опубликование)", ["official publication"]),
+        ("**source hash** (`source_sha256`)", ["source hash"]),
+        ("**`source_id`** and **`source_doc_id`**", ["source_id", "source_doc_id"]),
+        (
+            "**`version_key`**, **`version_key_source`**, **`supersession`**",
+            ["version_key", "version_key_source", "supersession"],
+        ),
+        ("**TAF / TUF**", ["taf", "tuf"]),
+        ("**`Phase 1` / `Phase 2`**", ["phase 1", "phase 2"]),
+        ('**"why an amendment happened"**', ["why an amendment happened"]),
+        ("**`anchor_horizon`** (`available_from`, `signed_from`)", ["anchor_horizon"]),
+        (
+            "**verification level** (*maintainer signature*, *both signatures*)",
+            ["verification level"],
+        ),
+        ("plain term", ["plain term"]),
+    ],
+)
+def test_extract_terms(cell, expected):
+    assert extract_terms(cell) == expected
+
+
+def test_field_and_concept_spellings_stay_distinct():
+    # Neighbouring input: the glossary has both the concept "anchor horizon"
+    # and the field `anchor_horizon`; underscores are kept, so they are two
+    # terms, and a gloss in parentheses is never compared.
+    assert extract_terms("**anchor horizon**") != extract_terms("**`anchor_horizon`**")
+    assert "source_sha256" not in extract_terms("**source hash** (`source_sha256`)")
+
+
+def test_real_glossary_has_no_violations():
+    if not SCRATCHPAD_GLOSSARY.exists():
+        pytest.skip(f"docs/GLOSSARY.md not present: {SCRATCHPAD_GLOSSARY}")
+    violations, _ = check_glossary(SCRATCHPAD_GLOSSARY, REPO_ROOT / "docs")
+    assert violations == [], "\n".join(f"{v.line}: {v.message}" for v in violations)
+
+
 @pytest.mark.parametrize(
     "fixture_name",
     [
@@ -170,6 +240,9 @@ def test_standard_cited_with_foreign_host_is_flagged():
         "bad_standard_foreign_host",
         "bad_segment_second_invalid",
         "bad_abbreviated_act_type",
+        "bad_duplicate_across_sections",
+        "bad_duplicate_in_section",
+        "bad_duplicate_multi_term_row",
     ],
 )
 def test_bad_fixtures_cli_exits_one(fixture_name):
