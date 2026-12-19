@@ -40,9 +40,15 @@ import {
   CountryRequiredError,
   InvalidCountryCodeError,
   InvalidFtsConfigError,
+  UnknownCountryIdError,
 } from '../../db/postgres.js';
 
-type Country = { id: number; code: string; fts_config: string };
+/**
+ * A row of the fake `countries`. `fts_config` is NOT NULL in the schema, but
+ * the tests also hand the code a null or a missing value, as a changed query or
+ * driver could.
+ */
+type Country = { id: number; code: string; fts_config: string | null | undefined };
 
 const RUSSIA: Country = { id: 1, code: 'RU', fts_config: 'russian' };
 /** A mocked second country searched in English. */
@@ -168,6 +174,8 @@ describe('searchDocuments: the text search configuration of the country (ADR 000
     '1russian',
     '16384', // a regconfig whose configuration was dropped prints as its OID
     'русский',
+    null, // RegExp.test(null) tests the string "null", which the pattern accepts
+    undefined, // likewise "undefined"
   ])('refuses the configuration %j before any search SQL, without asking pg_ts_config', async (bad) => {
     fakeDatabase([{ ...RUSSIA, fts_config: bad }]);
 
@@ -191,6 +199,19 @@ describe('searchDocuments: the text search configuration of the country (ADR 000
       expect(documentQueries()[0].text).toContain(`to_tsvector('${good}', dc.full_text)`);
     }
   );
+
+  it('refuses a country_id that countries does not hold, before any search SQL', async () => {
+    fakeDatabase([RUSSIA, SECOND]);
+
+    const search = searchDocuments('налог', 10, 999);
+
+    await expect(search).rejects.toBeInstanceOf(UnknownCountryIdError);
+    await expect(searchDocuments('налог', 10, 999)).rejects.toThrow(
+      'Unknown country_id 999: law7 holds no such country'
+    );
+    expect(issued().filter(({ text }) => text.includes('pg_ts_config'))).toEqual([]);
+    expect(documentQueries()).toEqual([]);
+  });
 
   it('refuses a well-formed configuration that pg_ts_config does not list', async () => {
     fakeDatabase([{ ...RUSSIA, fts_config: 'klingon' }]);
