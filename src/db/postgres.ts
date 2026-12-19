@@ -5,14 +5,33 @@
 
 import pg, { Pool, PoolClient } from 'pg';
 import { config } from '../config.js';
-import { CountryMismatchError, UnknownCountryCodeError } from './country-errors.js';
+import {
+  COUNTRY_CODE_PATTERN,
+  CountryMismatchError,
+  CountryRequiredError,
+  InvalidCountryCodeError,
+  InvalidFtsConfigError,
+  UnknownCountryCodeError,
+  UnknownCountryIdError,
+} from './country-errors.js';
 
-export { CountryMismatchError, UnknownCountryCodeError } from './country-errors.js';
+export {
+  CountryMismatchError,
+  CountryRequiredError,
+  InvalidCountryCodeError,
+  InvalidFtsConfigError,
+  UnknownCountryCodeError,
+  UnknownCountryIdError,
+} from './country-errors.js';
 
 // Query result types
 export interface Document {
   id: string;
-  eo_number: string;
+  /**
+   * The publication.pravo.gov.ru eoNumber, Russia's alias of `source_doc_id`;
+   * NULL for a record of any other source (migration 016, ADR 0004 D3).
+   */
+  eo_number: string | null;
   title: string | null;
   name: string | null;
   complex_name: string | null;
@@ -162,8 +181,12 @@ async function searchWithTsQuery(
   searchText: string,
   queryFunction: 'plainto_tsquery' | 'to_tsquery',
   limit: number,
+  ftsConfig: FtsConfig,
   countryId?: number
 ): Promise<(Document & DocumentContent)[]> {
+  // The configuration is a literal, not a parameter, so that the expression
+  // index of its language (for Russia idx_document_content_full_text_russian,
+  // to_tsvector('russian', full_text)) matches; checkFtsConfig has vouched for it.
   const text = `
     SELECT
       d.*,
@@ -172,10 +195,10 @@ async function searchWithTsQuery(
       dc.pdf_url,
       dc.html_url,
       dc.text_hash,
-      ts_rank(to_tsvector('russian', dc.full_text), ${queryFunction}('russian', $1)) as rank
+      ts_rank(to_tsvector('${ftsConfig.name}', dc.full_text), ${queryFunction}('${ftsConfig.name}', $1)) as rank
     FROM documents d
     LEFT JOIN document_content dc ON d.id = dc.document_id
-    WHERE to_tsvector('russian', dc.full_text) @@ ${queryFunction}('russian', $1)
+    WHERE to_tsvector('${ftsConfig.name}', dc.full_text) @@ ${queryFunction}('${ftsConfig.name}', $1)
     ${countryId !== undefined ? 'AND d.country_id = $2' : ''}
     ORDER BY rank DESC
     LIMIT $${countryId !== undefined ? 3 : 2}
@@ -201,6 +224,13 @@ async function searchWithTsQuery(
  * @throws UnknownCountryCodeError when countryCode is not in `countries`; no
  *   document query is run
  * @throws CountryMismatchError when countryId and countryCode disagree
+ * @throws InvalidCountryCodeError when countryCode is not two ASCII letters; no
+ *   query is run
+ * @throws UnknownCountryIdError when countryId alone is given and is not in `countries`
+ * @throws CountryRequiredError when no country is given and `countries` does not
+ *   hold exactly one
+ * @throws InvalidFtsConfigError when the country's text search configuration
+ *   cannot be written into SQL text; no document query is run
  */
 export async function searchDocuments(
   searchText: string,
@@ -209,9 +239,10 @@ export async function searchDocuments(
   countryCode?: string
 ): Promise<(Document & DocumentContent)[]> {
   const effectiveCountryId = await resolveCountryId(countryId, countryCode);
+  const ftsConfig = await getSearchFtsConfig(effectiveCountryId, countryCode);
 
   // Try exact match first (AND logic via plainto_tsquery)
-  let results = await searchWithTsQuery(searchText, 'plainto_tsquery', limit, effectiveCountryId);
+  let results = await searchWithTsQuery(searchText, 'plainto_tsquery', limit, ftsConfig, effectiveCountryId);
 
   // Fallback to OR if no results found
   if (results.length === 0) {
@@ -222,7 +253,7 @@ export async function searchDocuments(
       .join(' | ');
 
     if (orTerms) {
-      results = await searchWithTsQuery(orTerms, 'to_tsquery', limit, effectiveCountryId);
+      results = await searchWithTsQuery(orTerms, 'to_tsquery', limit, ftsConfig, effectiveCountryId);
     }
   }
 
@@ -255,15 +286,93 @@ export async function getDocumentsByDateRange(
   return query<Document & DocumentContent>(text, [startDate, endDate, limit]);
 }
 
+/** Two ASCII letters, either case: the shape of an ISO 3166-1 alpha-2 code. */
+const COUNTRY_CODE_SHAPE = new RegExp(COUNTRY_CODE_PATTERN);
+
 /**
  * Get country ID from country code (ISO 3166-1 alpha-2)
- * @param countryCode Country code (e.g., "RU")
+ *
+ * `countries.code` holds two upper-case letters (migration 016), compared
+ * exactly. The only normalisation is the case of a well-formed input, which the
+ * MCP contract already promises; anything else is refused, never folded into a
+ * match (ADR 0004 D1).
+ * @param countryCode Country code, either case (e.g., "RU" or "ru")
  * @returns Country ID or null if not found
+ * @throws InvalidCountryCodeError when countryCode is not two ASCII letters; no
+ *   query is run
  */
 export async function getCountryIdFromCode(countryCode: string): Promise<number | null> {
-  const text = 'SELECT id FROM countries WHERE LOWER(code) = LOWER($1)';
-  const results = await query<{ id: number }>(text, [countryCode]);
+  if (!COUNTRY_CODE_SHAPE.test(countryCode)) {
+    throw new InvalidCountryCodeError(countryCode);
+  }
+  const text = 'SELECT id FROM countries WHERE code = $1';
+  const results = await query<{ id: number }>(text, [countryCode.toUpperCase()]);
   return results[0]?.id ?? null;
+}
+
+/** The pattern a text search configuration name must match to enter SQL text. */
+const FTS_CONFIG_NAME = /^[a-z][a-z0-9_]*$/;
+
+declare const ftsConfigChecked: unique symbol;
+
+/** A text search configuration name that checkFtsConfig has vouched for. */
+type FtsConfig = { readonly name: string; readonly [ftsConfigChecked]: true };
+
+/**
+ * Vouch for a stored text search configuration before it enters SQL text: it
+ * must match `^[a-z][a-z0-9_]*$` (no quote, dot or schema qualification can
+ * pass), checked before any query, and PostgreSQL must list it in
+ * `pg_ts_config`, visible on the search path so that the unqualified name means
+ * that configuration (ADR 0004 D6).
+ * @param country how the refusal names the country, e.g. "country RU"
+ * @throws InvalidFtsConfigError otherwise
+ */
+async function checkFtsConfig(country: string, stored: string): Promise<FtsConfig> {
+  // RegExp.test coerces its argument, and "null" or "undefined" match the
+  // pattern; a value that is not a string is refused here, before any query.
+  if (typeof stored !== 'string' || !FTS_CONFIG_NAME.test(stored)) {
+    throw new InvalidFtsConfigError(country, stored, 'pattern');
+  }
+  const known = await query(
+    'SELECT 1 FROM pg_ts_config WHERE cfgname = $1 AND pg_ts_config_is_visible(oid)',
+    [stored]
+  );
+  if (known.length === 0) {
+    throw new InvalidFtsConfigError(country, stored, 'unknown');
+  }
+  return { name: stored } as FtsConfig;
+}
+
+/**
+ * The text search configuration a document search uses: that of the requested
+ * country, read from `countries.fts_config`; with no country requested, that of
+ * the only country held, and a refusal when `countries` holds several or none
+ * (ADR 0004 D6 (i)).
+ * @param countryId the resolved id, or undefined when no country was requested
+ * @param countryCode the requested code, if any, to name it in a refusal
+ */
+async function getSearchFtsConfig(countryId?: number, countryCode?: string): Promise<FtsConfig> {
+  if (countryId !== undefined) {
+    const rows = await query<{ fts_config: string }>(
+      'SELECT fts_config::text AS fts_config FROM countries WHERE id = $1',
+      [countryId]
+    );
+    if (rows.length === 0) {
+      throw new UnknownCountryIdError(countryId);
+    }
+    const country = countryCode !== undefined
+      ? `country ${countryCode.toUpperCase()}`
+      : `country_id ${countryId}`;
+    return checkFtsConfig(country, rows[0].fts_config);
+  }
+
+  const rows = await query<{ code: string; fts_config: string }>(
+    'SELECT code, fts_config::text AS fts_config FROM countries ORDER BY code'
+  );
+  if (rows.length !== 1) {
+    throw new CountryRequiredError(rows.map((row) => row.code));
+  }
+  return checkFtsConfig(`country ${rows[0].code}`, rows[0].fts_config);
 }
 
 /**

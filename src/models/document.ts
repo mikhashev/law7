@@ -15,7 +15,7 @@ export interface LawDocument extends Document, DocumentContent {}
  */
 export interface DocumentSearchResult {
   id: string;
-  eo_number: string;
+  eo_number: string | null;
   title: string | null;
   name: string | null;
   complex_name: string | null;
