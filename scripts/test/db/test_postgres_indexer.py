@@ -2,6 +2,8 @@
 Tests for PostgreSQL batch indexer (scripts/indexer/postgres_indexer.py)
 """
 
+import re
+
 import pytest
 from unittest.mock import MagicMock, patch, call
 from datetime import datetime
@@ -123,6 +125,51 @@ class TestTransformDocument:
         result = indexer._transform_document(api_doc, country_id=1, publication_block_id=block_id)
 
         assert result["publication_block_id"] == block_id
+
+
+class TestDocumentKey:
+    """Migration 016 keys documents by (country_id, source_id, source_doc_id) (ADR 0004 D3)."""
+
+    @patch("scripts.indexer.postgres_indexer.engine")
+    def test_transform_document_names_the_key_of_the_publication_source(self, mock_engine):
+        indexer = PostgresIndexer()
+
+        result = indexer._transform_document({"eoNumber": "0001202601170001"}, country_id=1)
+
+        assert result["source_id"] == "publication.pravo.gov.ru"
+        assert result["source_doc_id"] == "0001202601170001"
+        assert result["source_doc_id_kind"] == "native"
+        assert result["eo_number"] == result["source_doc_id"]  # the alias the check holds equal
+
+    @patch("scripts.indexer.postgres_indexer.get_db_connection")
+    @patch("scripts.indexer.postgres_indexer.engine")
+    def test_batch_upsert_conflicts_on_the_key_and_never_rewrites_it(
+        self, mock_engine, mock_get_conn
+    ):
+        from sqlalchemy import Column, String
+        from sqlalchemy.dialects import postgresql
+
+        indexer = PostgresIndexer()
+        record = indexer._transform_document({"eoNumber": "0001202601170001"}, country_id=1)
+        indexer.documents_table = Table(
+            "documents",
+            MetaData(),
+            Column("id", String, primary_key=True, server_default=text("uuid_generate_v4()")),
+            *(Column(name, String) for name in record),
+        )
+        executed = []
+        mock_conn = MagicMock()
+        mock_conn.execute.side_effect = lambda stmt: executed.append(stmt)
+        mock_get_conn.return_value.__enter__.return_value = mock_conn
+
+        assert indexer.batch_upsert_documents([{"eoNumber": "0001202601170001"}]) == 1
+
+        sql = str(executed[0].compile(dialect=postgresql.dialect()))
+        assert "ON CONFLICT (country_id, source_id, source_doc_id) DO UPDATE SET" in sql
+        assigned = set(re.findall(r"(\w+) = excluded\.", sql))
+        key_and_alias = {"id", "eo_number", "country_id", "source_id", "source_doc_id"}
+        assert assigned and not assigned & key_and_alias
+        assert "source_doc_id_kind" in assigned
 
 
 class TestParseDate:
