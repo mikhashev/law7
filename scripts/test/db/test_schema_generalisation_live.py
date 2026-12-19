@@ -29,6 +29,7 @@ MIGRATION = ROOT / "docker" / "postgres" / "migrations" / "016_schema_generalisa
 SCRATCH_DB_VARIABLE = "LAW7_TEST_SCRATCH_DB"
 WORKING_DB = "law7"
 LEGACY = "m016_legacy"
+OTHER = "m016_other"
 PORTAL = "publication.pravo.gov.ru"
 
 pytestmark = pytest.mark.skipif(
@@ -94,6 +95,12 @@ def _sql(conn, statement, **params):
 def _body() -> str:
     sql = MIGRATION.read_bytes().decode("utf-8")
     return re.search(r"^BEGIN;\n(.*)^COMMIT;\n?\Z", sql, re.S | re.M).group(1)
+
+
+def _through_the_refusals() -> str:
+    """The statements of 016 up to the end of step 1, the refusals."""
+    body = _body()
+    return body[: body.index("-- 2. countries")]
 
 
 def _run(conn) -> None:
@@ -210,6 +217,14 @@ CONSTRAINTS = (
     ("consolidated_codes", "consolidated_codes_country_id_fkey"),
 )
 INDEXES = ("uq_documents_source_key", "uq_consolidated_codes_founding_act")
+PORTAL_COLUMNS = (
+    "jd_reg_number",
+    "jd_reg_date",
+    "publication_block_id",
+    "view_date",
+    "has_svg",
+    "zip_file_length",
+)
 COMMENTED_COLUMNS = (
     "countries.code",
     "countries.fts_config",
@@ -297,6 +312,17 @@ def _contents(conn, schema: str) -> dict:
 
 
 # --- the public schema of the scratch database ----------------------------------------------
+
+
+def test_documents_is_locked_before_the_refusals_and_stays_locked(conn):
+    """No row can be written between the eo_number check and the backfill (step 5)."""
+    locks = (
+        "SELECT mode FROM pg_locks WHERE locktype = 'relation' AND granted"
+        " AND relation = to_regclass('public.documents') AND pid = pg_backend_pid()"
+    )
+    assert _sql(conn, locks).scalars().all() == []
+    conn.connection.driver_connection.cursor().execute(_through_the_refusals())
+    assert "AccessExclusiveLock" in _sql(conn, locks).scalars().all()
 
 
 def test_016_runs_and_a_second_run_changes_no_object_and_no_row(conn):
@@ -404,13 +430,17 @@ def test_the_portal_columns_are_fenced_to_the_portal(conn):
         "INSERT INTO documents (country_id, source_id, source_doc_id, source_doc_id_kind, {col})"
         " VALUES (:c, 'source.test', :d, 'native', :v)"
     )
-    for column, value in (
+    fenced = (
         ("jd_reg_number", "R-1"),
         ("jd_reg_date", "2026-12-19"),
         ("view_date", "19.12.2026"),
         ("has_svg", False),
         ("zip_file_length", 1),
-    ):
+        # The check runs before the foreign key to publication_blocks, so no block is needed.
+        ("publication_block_id", "00000000-0000-0000-0000-000000000001"),
+    )
+    assert {column for column, _ in fenced} == set(PORTAL_COLUMNS)
+    for column, value in fenced:
         _expect_violation(
             conn,
             "23514",
@@ -534,6 +564,49 @@ def test_the_legacy_shape_is_migrated(legacy):
         ("country_id", "integer", None),
     ]
     assert _sql(legacy, "SELECT DISTINCT country_id FROM consolidated_codes").all() == [(russia,)]
+
+
+def test_the_commented_columns_carry_their_comment_after_016(legacy):
+    """The legacy shape has no comment on these columns; 016 writes each of them."""
+    comment = (
+        "SELECT col_description(a.attrelid, a.attnum) FROM pg_attribute a"
+        " WHERE a.attrelid = to_regclass(:t) AND a.attname = :c AND NOT a.attisdropped"
+    )
+    for qualified in COMMENTED_COLUMNS:
+        table, column = qualified.split(".")
+        assert _sql(legacy, comment, t=f"{LEGACY}.{table}", c=column).scalar_one_or_none() is None
+    _run(legacy)
+    for qualified in COMMENTED_COLUMNS:
+        table, column = qualified.split(".")
+        text = _sql(legacy, comment, t=f"{LEGACY}.{table}", c=column).scalar_one()
+        assert text, qualified
+        if column in PORTAL_COLUMNS:
+            assert "documents_portal_columns_check" in text, qualified
+
+
+def test_a_regional_codes_outside_the_current_schema_is_left_alone(legacy):
+    """016 judges regional_codes where it reads information_schema: in current_schema().
+
+    A text-keyed regional_codes with rows, later on the search path, is neither refused nor
+    converted; the legacy schema, first on the path, has none.
+    """
+    legacy.connection.driver_connection.cursor().execute(
+        f"""DROP TABLE regional_codes;
+        CREATE SCHEMA {OTHER};
+        CREATE TABLE {OTHER}.regional_codes (
+          country_id VARCHAR(3) NOT NULL DEFAULT 'RUS', region_id VARCHAR(10) NOT NULL);
+        INSERT INTO {OTHER}.regional_codes (region_id) VALUES ('77');
+        SET LOCAL search_path TO {LEGACY}, {OTHER};"""
+    )
+    _run(legacy)
+    assert _sql(legacy, "SELECT current_schema()").scalar() == LEGACY
+    assert _sql(
+        legacy,
+        "SELECT data_type FROM information_schema.columns WHERE table_schema = :s"
+        " AND table_name = 'regional_codes' AND column_name = 'country_id'",
+        s=OTHER,
+    ).scalar_one() == "character varying"
+    assert _sql(legacy, f"SELECT country_id FROM {OTHER}.regional_codes").all() == [("RUS",)]
 
 
 def test_a_second_run_on_the_legacy_shape_changes_nothing(legacy):
