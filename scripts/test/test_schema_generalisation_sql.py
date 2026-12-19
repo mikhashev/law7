@@ -174,7 +174,8 @@ def test_an_optional_table_is_looked_up_where_information_schema_is_read(body: s
     assert "to_regclass(quote_ident(" not in code
     assert code.count("to_regclass(format('%I.regional_codes', current_schema()))") == 2
     assert "to_regclass(format('%I.%I', current_schema(), legacy_table))" in code
-    # Every read, whatever its filters' order, up to the column it asks for.
+    # Every read: the schema filter must come before column_name. 016 reads no other view.
+    assert code.count("information_schema.") == 6
     reads = re.findall(r"information_schema\.columns\s+WHERE\s+(.*?)\bcolumn_name\b", code, re.S)
     assert len(reads) == 6
     for where in reads:
