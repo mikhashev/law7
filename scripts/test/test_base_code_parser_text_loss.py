@@ -537,6 +537,7 @@ def test_uppercase_structural_heading_between_articles_is_filtered(heading):
         "Разделом III определены общие положения.",
         "Глава 10 настоящего Кодекса определяет порядок участия.",
         "Глава 10.1 настоящего Кодекса определяет порядок участия.",
+        "Глава 12 Налогового кодекса Российской Федерации определяет порядок.",
         "Раздел 2.1 настоящего Кодекса устанавливает правила.",
         "§ 1.1 применяется к отношениям сторон.",
         "Раздел имущества супругов производится в судебном порядке.",
@@ -554,6 +555,8 @@ def test_body_starting_with_heading_like_word_is_kept(body):
         "Правительство России;",
         "10, 20, 30, 40, 50, 60, 70, 80, 90.",
         "2. Срок составляет три года. (В редакции Федерального закона от 30.12.2015 № 440-ФЗ)",
+        "Официальный портал правовой информации является государственной системой.",
+        "Официальный сайт президента России публикует акты.",
     ],
 )
 def test_article_body_matching_noise_filters_is_kept(parser, body):
@@ -652,3 +655,27 @@ def test_government_parser_keeps_article_when_heading_repeats_across_pages():
     assert art39.endswith("(Статья в редакции Федерального закона от\xa026.04.2007\xa0№\xa063-ФЗ)")
     assert "закона от" not in art39.splitlines()[0]
     assert len(art39) > 200
+
+
+def test_government_parser_keeps_first_line_when_repeated_heading_shares_element(caplog):
+    page1 = (
+        '<div class="reader_article_body">'
+        "<p>Статья 38. Предыдущая статья</p>"
+        "<p>Текст предыдущей статьи.</p>"
+        "<p>Статья 39. Повторяемый заголовок</p>"
+        "</div>"
+    )
+    page2 = (
+        '<div class="reader_article_body">'
+        "<p>Статья 39. Повторяемый заголовок<br/>1. Первый пункт.</p>"
+        "<p>2. Второй пункт.</p>"
+        "</div>"
+    )
+    with caplog.at_level("WARNING", logger=module.__name__):
+        with BaseCodeImporter() as importer:
+            parsed = importer.parse_government_html([page1, page2], "BK_RF")
+
+    articles = _by_number(parsed)
+    assert articles["39"]["article_text"] == "1. Первый пункт.\n\n2. Второй пункт."
+    assert parsed["headings_without_body"] == []
+    assert "heading without body" not in caplog.text
