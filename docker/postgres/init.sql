@@ -966,6 +966,16 @@ GROUP BY
 -- -----------------------------------------------------------------------------
 -- 1. Refusals, before any change and before any UPDATE of documents
 -- -----------------------------------------------------------------------------
+-- documents is locked first, so no row can be written between the checks below
+-- and the backfill of step 5. In a DO block because init.sql runs this text in
+-- autocommit, where a bare LOCK TABLE is an error; there the lock is released at
+-- once, in the migration's transaction it is held to COMMIT.
+DO $$
+BEGIN
+  LOCK TABLE documents IN ACCESS EXCLUSIVE MODE;
+END
+$$;
+
 DO $$
 DECLARE
   legacy_tables CONSTANT TEXT[] := ARRAY[
@@ -1056,7 +1066,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF to_regclass('regional_codes') IS NOT NULL THEN
+  IF to_regclass(format('%I.regional_codes', current_schema())) IS NOT NULL THEN
     SELECT data_type INTO column_type FROM information_schema.columns
       WHERE table_schema = current_schema() AND table_name = 'regional_codes'
         AND column_name = 'country_id';
@@ -1117,7 +1127,7 @@ ALTER TABLE countries ALTER COLUMN fts_config SET NOT NULL;
 -- -----------------------------------------------------------------------------
 DO $$
 BEGIN
-  IF to_regclass('regional_codes') IS NOT NULL AND (
+  IF to_regclass(format('%I.regional_codes', current_schema())) IS NOT NULL AND (
     SELECT data_type FROM information_schema.columns
     WHERE table_schema = current_schema() AND table_name = 'regional_codes'
       AND column_name = 'country_id'
@@ -1148,7 +1158,7 @@ BEGIN
         legacy_table);
       IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
-        WHERE conrelid = to_regclass(quote_ident(legacy_table))
+        WHERE conrelid = to_regclass(format('%I.%I', current_schema(), legacy_table))
           AND conname = legacy_table || '_country_code_check'
       ) THEN
         EXECUTE format(
