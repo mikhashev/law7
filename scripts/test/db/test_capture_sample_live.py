@@ -6,6 +6,9 @@ skip without 014), refuse the
 working ``law7`` database, take host, port, user and password from the pipeline settings and
 never ``DB_NAME``, and roll every test back. No network: the HTTP answers are the official
 synthetic fixtures served by the fake session of scripts/test/tools/test_capture_sample.py.
+The scratch database must also hold some ``documents`` rows (up to three per test), because
+``_document_ids`` takes existing ones: a database built only from ``init.sql`` has none and
+must be seeded first.
 """
 
 from __future__ import annotations
