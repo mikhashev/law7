@@ -1,7 +1,9 @@
 """
 On-Demand Document Search and Ingestion
 
-Searches kremlin.ru for legal documents and ingests them into law7 database.
+Searches kremlin.ru for legal documents and reports them. A document is stored in the law7
+database only under its publication.pravo.gov.ru eoNumber; this script obtains none from
+kremlin.ru, so it stores none and reports each as refused (ADR 0002 D4).
 Called by MCP server when query-laws returns no results.
 
 Usage:
@@ -481,7 +483,7 @@ def search_and_ingest(
 def main():
     """Main entry point for CLI usage."""
     parser = argparse.ArgumentParser(
-        description="Search kremlin.ru and ingest documents into law7 database"
+        description="Search kremlin.ru and report documents (none is stored without an eoNumber)"
     )
     parser.add_argument(
         "--query", "-q",

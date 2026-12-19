@@ -44,3 +44,22 @@ def test_a_dry_run_is_unchanged():
     with patch.object(sai, "get_db_connection", side_effect=_no_database):
         result = sai.ingest_document("12345", "Title", None, persist=False, pravo_nd="102110364")
     assert result["skipped"] is True and result["reason"] == "persist=False"
+
+
+def test_the_tool_stores_nothing_it_finds_on_kremlin_ru():
+    # The fetch-and-ingest description says the tool stores none of the documents it finds:
+    # the only caller of ingest_document passes no eoNumber, so with persist on every
+    # document is refused before the database.
+    found = [
+        {"bank_id": "12345", "title": "First", "url": "http://www.kremlin.ru/acts/bank/12345"},
+        {"bank_id": "12346", "title": "Second", "url": "http://www.kremlin.ru/acts/bank/12346"},
+    ]
+    with (
+        patch.object(sai, "search_kremlin", return_value=found),
+        patch.object(sai, "fetch_document_full_text", return_value=("text", "102110364")),
+        patch.object(sai.time, "sleep"),
+        patch.object(sai, "get_db_connection", side_effect=_no_database),
+    ):
+        result = sai.search_and_ingest("query", persist=True, fetch_content=True)
+    assert (result["processed"], result["ingested"], result["skipped"], result["errors"]) == (2, 0, 2, 0)
+    assert all(d["eo_number"] is None and d["reason"].startswith("refused:") for d in result["documents"])

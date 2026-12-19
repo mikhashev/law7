@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { formatResult } from '../../tools/fetch-and-ingest.js';
+import { fetchAndIngestTool, formatResult } from '../../tools/fetch-and-ingest.js';
 
 const base = {
   query: 'налог',
@@ -63,5 +63,18 @@ describe('fetch-and-ingest output', () => {
     });
     expect(output).toContain('### [INGESTED] 0001202601170001');
     expect(output).toContain('Documents are now available');
+  });
+});
+
+describe('fetch-and-ingest tool metadata', () => {
+  it('says that it stores nothing and does not claim to ingest into the database', () => {
+    // Line breaks in the description are layout, not wording.
+    const description = (fetchAndIngestTool.description ?? '').replace(/\s+/g, ' ');
+    expect(description).toContain('It stores none of them in the law7 database.');
+    expect(description).toContain('publication.pravo.gov.ru eoNumber');
+    expect(description).toContain('[SKIPPED] no eoNumber');
+    expect(description).toContain('nothing is written to the database');
+    expect(description).not.toMatch(/ingest into law7 database/i);
+    expect(description).not.toMatch(/stores them in the law7 database/i);
   });
 });
