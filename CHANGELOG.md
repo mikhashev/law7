@@ -10,7 +10,7 @@ A contributor whose pull request changes something a user can see adds a line un
 
 ### Added
 
-- `capture_sample.py --refetch-not-bound` (`law7.capture_sample@0.1.2`) fetches the `.sig` and the PDF once more for each sampled document whose latest check is `not_bound` with `message_digest_mismatch`, and reports per document whether the PDF and the signature hashes are the same as before or changed, with the new verdict: it tells a replaced file from a signature that does not match an unchanged one. Every attempt is recorded; identical bytes reuse their artifact row, a changed file is a new row and the first one is kept, marked `superseded_by` it; an unchanged pair is not checked twice. `--dry-run` lists the documents without a request or a write ([#104](https://github.com/mikhashev/law7/issues/104)).
+- `capture_sample.py --refetch-not-bound` (`law7.capture_sample@0.1.2`) fetches the `.sig` and the PDF once more for each sampled document whose latest check is `not_bound` with `message_digest_mismatch`, and reports per document whether the PDF and the signature hashes are the same as before or changed, with the new verdict: it tells a replaced file from a signature that does not match an unchanged one. Every attempt is recorded; identical bytes reuse their artifact row, a changed file is a new row and the first one is kept, marked `superseded_by` it; an unchanged pair is not checked twice. `--dry-run` lists the documents without a request or a write ([#201](https://github.com/mikhashev/law7/pull/201)).
 
 ### Changed
 

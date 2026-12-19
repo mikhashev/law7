@@ -287,13 +287,20 @@ class Store:
                 k.verified_at for _, _, k in mine
                 if k.content_bound == "not_bound" and k.reason in reasons
             )  # fmt: skip
-            after = {
-                r.artifact_type
-                for r in self.retrievals
-                if r.document_id == i and r.artifact is not None and r.attempted_at > since
-            }
-            if {cs.PDF, cs.SIG} <= after:
-                continue
+
+            def last_try(artifact_type, i=i, since=since):
+                tries = [
+                    r
+                    for r in self.retrievals
+                    if (r.document_id, r.artifact_type) == (i, artifact_type)
+                    and r.attempted_at > since
+                ]  # on a tie the incomplete one is the latest, as in REFETCH_SQL
+                return max(tries, key=lambda r: (r.attempted_at, r.artifact is None), default=None)
+
+            if all(
+                (r := last_try(t)) is not None and r.artifact is not None for t in (cs.PDF, cs.SIG)
+            ):
+                continue  # settled: the latest PDF and .sig retrieval are both complete
             out.append(
                 cs.RefetchCandidate(
                     i, c.content_bound, c.reason, c.verified_at,
@@ -1193,6 +1200,60 @@ def test_a_failed_refetch_is_logged_and_tried_again(ticking):
     _serve(session, EO_2012, SIG_BYTES, TAMPERED)
     again, [line] = _refetch(store, fetcher, documents)  # not a measurement: selected again
     assert again["candidates"] == 1 and line["pdf_hash"] == "same"
+
+
+def test_a_pair_split_across_two_failed_runs_is_selected_again(ticking):
+    """Run 1 gets the .sig and not the PDF, run 2 the PDF and not the .sig: each type was
+    retrieved completely once, but never both in one run, so nothing was measured and the
+    document stays selected; a run that gets both settles it."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    _serve(session, EO_2012, SIG_BYTES, [Response(503)] * 3)
+    assert _refetch(store, fetcher, documents)[0]["candidates"] == 1
+    _serve(session, EO_2012, [Response(503)] * 3, TAMPERED)
+    second, [line] = _refetch(store, fetcher, documents)
+    assert (line["sig"], line["pdf"], line["check"]) == ("failed", "ok", None)
+    assert len(store.checks) == 1
+    assert len(cs.refetch_candidates(store, documents)) == 1  # no pair yet: selected again
+    _serve(session, EO_2012, SIG_BYTES, TAMPERED)
+    third, [line] = _refetch(store, fetcher, documents)
+    assert third["candidates"] == 1 and (line["pdf_hash"], line["sig_hash"]) == ("same", "same")
+    assert cs.refetch_candidates(store, documents) == []
+
+
+def test_a_retry_inside_a_complete_run_settles_and_a_later_failure_reopens(ticking):
+    """Neighbours of the split pair: a run that gets both after a retry of the PDF settles
+    the document; a later run that fails one of them makes it a candidate again."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    _serve(session, EO_2012, SIG_BYTES, [Response(503), Response(data=TAMPERED)])
+    _, [line] = _refetch(store, fetcher, documents)
+    assert line["pdf_status"] == [503, 200] and line["pdf_hash"] == "same"
+    assert cs.refetch_candidates(store, documents) == []
+    [doc] = documents
+    _serve(session, EO_2012, SIG_BYTES, [Response(503)] * 3)
+    record, _ = cs.capture_document(doc, fetcher, cs.Settings(base_url=BASE), uris=uris(EO_2012))
+    store.write(record)  # a later attempt that got the .sig only
+    assert [c.document_id for c in cs.refetch_candidates(store, documents)] == [doc.document_id]
+
+
+def test_a_signature_no_longer_served_on_refetch_is_the_latest_observation(ticking):
+    """A .sig that answers 404 on the refetch gives a not-served check; the latest check
+    wins, as everywhere in --report: the document counts as not_served, not not_bound, its
+    not_bound check is kept, and it is not selected again."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    [(_, _, _, first)] = store.checks
+    _serve(session, EO_2012, [Response(404)], TAMPERED)
+    _, [line] = _refetch(store, fetcher, documents)
+    assert (line["sig"], line["sig_hash"], line["pdf_hash"]) == ("not_found", None, "same")
+    assert (line["check"], line["content_bound"]) == ("new", "not_measured")
+    assert line["reason"] == "signature_not_served"
+    assert store.checks[0][3] is first and len(store.checks) == 2
+    strata, _, _ = cs.plan(store, 10, 1, "seed")
+    totals = cs.report(store, strata, documents)["totals"]
+    assert (totals["not_served"], totals["not_bound"]) == (1, 0)
+    assert cs.refetch_candidates(store, documents) == []
 
 
 def test_refetch_honours_the_limit_and_resumes(ticking):

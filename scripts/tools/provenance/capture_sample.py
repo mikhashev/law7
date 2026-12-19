@@ -38,8 +38,9 @@ in docs/SCOPE.md section 1.4; the sample design in docs/SCOPE.md section 3.1).
   capture: every attempt a retrieval; identical bytes reuse their artifact row; new bytes are
   a new row, and the old row is kept and marked ``superseded_by`` it; a check is added only
   for a (PDF, signature) pair this verifier version has not checked. A document is fetched
-  once: it is not selected again after a complete PDF and ``.sig`` retrieval later than its
-  first such check, so a failed attempt is tried again by the next run.
+  once: it is not selected again when, after its first such check, its latest PDF and its
+  latest ``.sig`` retrieval are both complete. A run fetches the ``.sig`` and then the PDF,
+  so that holds only after one run got both; a failed attempt is tried again by the next run.
 * **Safety.** The database comes only from ``--database`` (never ``DB_NAME``); host, port,
   user and password come from the pipeline settings. The tool prints the target before it
   starts, refuses a database without migrations 013 and 014, refuses the working ``law7``
@@ -913,20 +914,25 @@ WITH checks AS (
   SELECT document_id, min(verified_at) AS since FROM checks
   WHERE content_bound = 'not_bound' AND reason = ANY(CAST(:reasons AS text[]))
   GROUP BY document_id
+), last_try AS (
+  -- per document and type, the latest retrieval after ``since``; on a tie the incomplete one
+  SELECT DISTINCT ON (r.document_id, r.artifact_type)
+         r.document_id, r.artifact_type, r.artifact_id IS NOT NULL AS complete
+  FROM source_retrievals r JOIN since f USING (document_id)
+  WHERE r.attempted_at > f.since
+    AND r.artifact_type IN ('pdf_as_published', 'detached_signature')
+  ORDER BY r.document_id, r.artifact_type, r.attempted_at DESC, (r.artifact_id IS NULL) DESC
+), settled AS (
+  -- fetched once more: the latest PDF and the latest .sig retrieval are both complete
+  SELECT document_id FROM last_try GROUP BY document_id
+  HAVING count(*) FILTER (WHERE complete) = 2
 )
 SELECT l.document_id::text, l.content_bound, l.reason, l.verified_at,
        l.pid::text, l.puri, l.psha, l.plen, l.sid::text, l.suri, l.ssha, l.slen
 FROM latest l JOIN since f USING (document_id)
 WHERE l.content_bound = 'not_bound' AND l.reason = ANY(CAST(:reasons AS text[]))
   AND l.sid IS NOT NULL
-  AND NOT (
-    EXISTS (SELECT 1 FROM source_retrievals r WHERE r.document_id = l.document_id
-            AND r.artifact_type = 'pdf_as_published' AND r.artifact_id IS NOT NULL
-            AND r.attempted_at > f.since)
-    AND EXISTS (SELECT 1 FROM source_retrievals r WHERE r.document_id = l.document_id
-            AND r.artifact_type = 'detached_signature' AND r.artifact_id IS NOT NULL
-            AND r.attempted_at > f.since)
-  )
+  AND NOT EXISTS (SELECT 1 FROM settled s WHERE s.document_id = l.document_id)
 ORDER BY l.document_id
 """
 
