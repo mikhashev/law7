@@ -113,7 +113,7 @@ export async function executeFetchAndIngest(input: FetchAndIngestInput): Promise
 /**
  * Format the result for MCP output
  */
-function formatResult(result: any): string {
+export function formatResult(result: any): string {
   const lines: string[] = [];
 
   lines.push(`## Fetch and Ingest Results`);
@@ -137,7 +137,8 @@ function formatResult(result: any): string {
 
     for (const doc of result.documents) {
       const status = doc.ingested ? '[INGESTED]' : doc.skipped ? '[SKIPPED]' : '[ERROR]';
-      lines.push(`### ${status} ${doc.eo_number}`);
+      // A document with no publication.pravo.gov.ru eoNumber is refused, not stored (ADR 0002 D4).
+      lines.push(`### ${status} ${doc.eo_number ?? 'no eoNumber'}`);
       lines.push(`**Title:** ${doc.title}`);
       lines.push(`**URL:** ${doc.url}`);
 
