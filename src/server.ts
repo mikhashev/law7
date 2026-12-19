@@ -73,7 +73,7 @@ interface RegisteredTool {
   handler: AnyToolHandler;
 }
 
-/** Name of the tool that runs the Python ingestion pipeline and writes to the database. */
+/** Name of the tool that runs the Python kremlin.ru search; it stores nothing without a publication.pravo.gov.ru eoNumber. */
 export const INGEST_TOOL_NAME = 'fetch-and-ingest';
 
 /**
@@ -106,8 +106,10 @@ const ALL_TOOLS: readonly RegisteredTool[] = [
 /** Options for `createServer`. */
 export interface CreateServerOptions {
   /**
-   * Register `fetch-and-ingest`, which spawns the Python pipeline and writes to
-   * the database. Defaults to `true`, which is what the stdio entry point uses.
+   * Register `fetch-and-ingest`, which spawns the Python pipeline. It fetches
+   * kremlin.ru and stores a document only under a publication.pravo.gov.ru
+   * eoNumber; it obtains none, so it stores none.
+   * Defaults to `true`, which is what the stdio entry point uses.
    */
   includeIngest?: boolean;
 }

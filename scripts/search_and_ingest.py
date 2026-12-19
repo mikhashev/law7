@@ -1,7 +1,9 @@
 """
 On-Demand Document Search and Ingestion
 
-Searches kremlin.ru for legal documents and ingests them into law7 database.
+Searches kremlin.ru for legal documents and reports them. A document is stored in the law7
+database only under its publication.pravo.gov.ru eoNumber; this script obtains none from
+kremlin.ru, so it stores none and reports each as refused (ADR 0002 D4).
 Called by MCP server when query-laws returns no results.
 
 Usage:
@@ -66,6 +68,15 @@ RUSSIA_COUNTRY_ID = 1
 
 # President publication block ID
 PRESIDENT_BLOCK_ID = "e94b6872-dcac-414f-b2f1-a538d13a12a0"
+
+# This script stores only a record of the publication portal (publication.pravo.gov.ru), whose
+# own identifier of a document is the 16-digit eoNumber (ADR 0002 D4).
+EO_NUMBER_PATTERN = re.compile(r"^[0-9]{16}$")
+NO_EO_NUMBER_REASON = (
+    "refused: no publication.pravo.gov.ru eoNumber is known for this document. The kremlin.ru"
+    " bank id and the nd of a pravo.gov.ru/proxy/ips link are not one, and storing an"
+    " identifier the adapter made up is forbidden (ADR 0002 D4); see ADR 0004, Still open"
+)
 
 
 def search_kremlin(
@@ -274,46 +285,35 @@ def check_document_exists(eo_number: str) -> bool:
         return result.fetchone() is not None
 
 
-def extract_eo_number_from_bank_id(bank_id: str, pravo_nd: Optional[str] = None) -> str:
-    """
-    Generate eo_number from bank_id or pravo_nd.
-
-    Args:
-        bank_id: Kremlin bank ID
-        pravo_nd: pravo.gov.ru nd parameter (if found)
-
-    Returns:
-        eo_number - uses pravo_nd if available, otherwise KREMLIN_{bank_id}
-    """
-    if pravo_nd:
-        return pravo_nd  # Use pravo.gov.ru nd as eo_number
-    return f"KREMLIN_{bank_id}"
-
-
 def ingest_document(
     bank_id: str,
     title: str,
     full_text: Optional[str],
     doc_type: str = "",
     persist: bool = True,
-    pravo_nd: Optional[str] = None
+    pravo_nd: Optional[str] = None,
+    eo_number: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Ingest a document into the law7 database.
+
+    A document is stored only as a record of publication.pravo.gov.ru, under its eoNumber.
+    Without one it is refused, never stored under an identifier made up here: the kremlin.ru
+    bank id, and the nd of a pravo.gov.ru/proxy/ips link (an identifier of another system),
+    are reported but not stored (ADR 0002 D4).
 
     Args:
         bank_id: Kremlin bank ID
         title: Document title
         full_text: Full text content
         doc_type: Kremlin document type code
-        persist: Whether to save to database
-        pravo_nd: pravo.gov.ru nd parameter (if found)
+        persist: Whether to try to store; nothing without an eoNumber is stored
+        pravo_nd: pravo.gov.ru nd parameter (if found); reported, never stored as an identifier
+        eo_number: the document's publication.pravo.gov.ru eoNumber, when the caller has one
 
     Returns:
         Dictionary with ingestion result
     """
-    eo_number = extract_eo_number_from_bank_id(bank_id, pravo_nd)
-
     result = {
         'bank_id': bank_id,
         'eo_number': eo_number,
@@ -328,6 +328,12 @@ def ingest_document(
     if not persist:
         result['skipped'] = True
         result['reason'] = 'persist=False'
+        return result
+
+    if eo_number is None or not EO_NUMBER_PATTERN.match(eo_number):
+        result['skipped'] = True
+        result['reason'] = NO_EO_NUMBER_REASON
+        logger.warning(f"Document {bank_id} not stored: {NO_EO_NUMBER_REASON}")
         return result
 
     # Check if document already exists
@@ -406,13 +412,14 @@ def search_and_ingest(
     search_mode: str = "text"
 ) -> Dict[str, Any]:
     """
-    Search kremlin.ru and ingest results into law7 database.
+    Search kremlin.ru and show the results; a document is stored only under a
+    16-digit publication.pravo.gov.ru eoNumber, which kremlin.ru does not supply.
 
     Args:
         query: Search query in Russian
         doc_type: Kremlin document type filter
         max_results: Maximum number of results to process
-        persist: Whether to save to database
+        persist: Whether to try to store; nothing without an eoNumber is stored
         fetch_content: Whether to fetch full text content
         search_mode: "text" for full-text search, "title" for title-only search
 
@@ -477,7 +484,7 @@ def search_and_ingest(
 def main():
     """Main entry point for CLI usage."""
     parser = argparse.ArgumentParser(
-        description="Search kremlin.ru and ingest documents into law7 database"
+        description="Search kremlin.ru and report documents (none is stored without an eoNumber)"
     )
     parser.add_argument(
         "--query", "-q",
@@ -505,7 +512,7 @@ def main():
     parser.add_argument(
         "--no-persist",
         action="store_true",
-        help="Don't save to database (dry run)"
+        help="Do not try to store anything (no document without an eoNumber is stored either way)"
     )
     parser.add_argument(
         "--no-content",

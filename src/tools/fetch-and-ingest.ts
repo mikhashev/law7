@@ -1,6 +1,8 @@
 /**
  * Fetch and Ingest Tool
- * Fetches documents from external sources (kremlin.ru) and ingests into law7 database
+ * Searches kremlin.ru and shows the documents it finds. It stores a document only under its
+ * publication.pravo.gov.ru eoNumber and obtains none from kremlin.ru, so it stores none
+ * (ADR 0002 D4).
  *
  * Called when query-laws returns no results to fetch missing documents on-demand.
  */
@@ -21,8 +23,8 @@ export const FetchAndIngestInputSchema = z.object({
   doc_type: z.enum(['', '1', '3', '4', '5', '6', '7', '8']).optional().default('').describe(
     'Document type filter: "" = All, "1" = Code, "3" = Decree, "4" = Order, "5" = Federal Law, "6" = Constitutional Federal Law, "7" = Message, "8" = Constitutional Amendment'
   ),
-  max_results: z.number().optional().default(10).describe('Maximum number of results to fetch and ingest'),
-  persist: z.boolean().optional().default(true).describe('Whether to save documents to database (set false for preview only)'),
+  max_results: z.number().optional().default(10).describe('Maximum number of documents to find and show'),
+  persist: z.boolean().optional().default(true).describe('Whether to try to store the documents (none is stored without an eoNumber; false for preview only)'),
   fetch_content: z.boolean().optional().default(true).describe('Whether to fetch full text content (set false for faster metadata-only search)'),
   search_mode: z.enum(['text', 'title']).optional().default('text').describe(
     'Search mode: "text" for full-text search in document content, "title" for title/number only'
@@ -113,7 +115,7 @@ export async function executeFetchAndIngest(input: FetchAndIngestInput): Promise
 /**
  * Format the result for MCP output
  */
-function formatResult(result: any): string {
+export function formatResult(result: any): string {
   const lines: string[] = [];
 
   lines.push(`## Fetch and Ingest Results`);
@@ -137,7 +139,8 @@ function formatResult(result: any): string {
 
     for (const doc of result.documents) {
       const status = doc.ingested ? '[INGESTED]' : doc.skipped ? '[SKIPPED]' : '[ERROR]';
-      lines.push(`### ${status} ${doc.eo_number}`);
+      // A document with no publication.pravo.gov.ru eoNumber is refused, not stored (ADR 0002 D4).
+      lines.push(`### ${status} ${doc.eo_number ?? 'no eoNumber'}`);
       lines.push(`**Title:** ${doc.title}`);
       lines.push(`**URL:** ${doc.url}`);
 
@@ -170,14 +173,20 @@ function formatResult(result: any): string {
  */
 export const fetchAndIngestTool: Tool = {
   name: 'fetch-and-ingest',
-  description: `Fetch legal documents from external sources (kremlin.ru) and ingest into law7 database.
+  description: `Search kremlin.ru for legal documents and show what it finds. It stores none of them in the law7 database.
 
 Use this tool when:
 - query-laws returns no results for a user's question
 - The user asks about a legal topic that might not be in the database yet
 
-This tool searches kremlin.ru (official Russian legal document portal) for documents matching the query,
-fetches their full text, and stores them in the law7 database for future queries.
+This tool searches the bank of acts on kremlin.ru (the official site of the President of Russia) for documents
+matching the query, fetches their text from kremlin.ru unless fetch_content is false, and lists each document
+with its title and kremlin.ru URL.
+
+It stores a document only under its publication.pravo.gov.ru eoNumber, and it obtains none from kremlin.ru,
+so every document it finds is shown as "[SKIPPED] no eoNumber" with the reason and nothing is written to the
+database (ADR 0002 D4). A later query-laws will not find these documents. With persist=false each document is
+shown as skipped with the reason "persist=False".
 
 Document Types (doc_type parameter):
 - "" = All types
@@ -190,10 +199,10 @@ Document Types (doc_type parameter):
 - "8" = Constitutional Amendment (Закон о поправке к Конституции)
 
 Examples:
-  Fetch federal laws about banking:
+  Find federal laws about banking:
   { "query": "Центральный банк", "doc_type": "5", "max_results": 5 }
 
-  Preview without saving:
+  Preview only:
   { "query": "налоги", "doc_type": "5", "persist": false }`,
   inputSchema: {
     type: 'object',
@@ -215,7 +224,7 @@ Examples:
       },
       persist: {
         type: 'boolean',
-        description: 'Whether to save to database',
+        description: 'Whether to try to store the documents; none is stored without an eoNumber',
         default: true,
       },
       fetch_content: {

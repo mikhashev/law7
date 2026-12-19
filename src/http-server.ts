@@ -48,7 +48,8 @@ async function main() {
     if (httpConfig.includeIngest) {
       console.error(
         '[HTTP] WARNING: fetch-and-ingest is enabled (HTTP_ENABLE_INGEST=1): a client can run the ' +
-          'ingestion pipeline, which fetches kremlin.ru and writes to the database.'
+          'ingestion pipeline, which fetches kremlin.ru; it stores no document without a ' +
+          'publication.pravo.gov.ru eoNumber.'
       );
     }
     console.error(`[HTTP] SSE endpoint: http://${urlHost}:${port}/sse`);

@@ -105,7 +105,7 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 | `search-court-decisions` | Search Supreme Court and Constitutional Court decisions |
 | `get-supreme-court-resolution` | Retrieve a specific Supreme Court plenary resolution |
 | `search-interpretations` | Search official ministry interpretations (letters, guidance) |
-| `fetch-and-ingest` | Fetch legal documents from external sources (`kremlin.ru`) and ingest them into the database |
+| `fetch-and-ingest` | Search `kremlin.ru` for legal documents and show what it finds. It stores none of them: it stores a document only under its publication.pravo.gov.ru eoNumber and obtains none from `kremlin.ru`, so each is shown as `[SKIPPED] no eoNumber` with the reason |
 
 ## Quick start
 
