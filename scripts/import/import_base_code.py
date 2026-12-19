@@ -1298,11 +1298,14 @@ def corrected_code_refusal(code_id: str, allow_corrected_code: bool, db_name: st
     Why importing code_id into db_name is refused, or None when it may go ahead.
 
     A code_id in CORRECTED_CODE_IDS is refused unless allow_corrected_code is set and
-    db_name is not the working database (compared without case or surrounding spaces).
+    db_name names a database other than the working one (compared without case or
+    surrounding spaces). An empty db_name is refused too: libpq then connects to the
+    database named after the user, which is the working database.
     """
     if code_id not in CORRECTED_CODE_IDS:
         return None
-    if allow_corrected_code and db_name.strip().casefold() != WORKING_DB_NAME:
+    target = db_name.strip().casefold()
+    if allow_corrected_code and target and target != WORKING_DB_NAME:
         return None
     reason = (
         f"{code_id} not imported: migrations 005 to 012 corrected its stored articles in "
@@ -1310,6 +1313,11 @@ def corrected_code_refusal(code_id: str, allow_corrected_code: bool, db_name: st
         f"corrections. Read docker/postgres/migrations/README.md and issue #182. Nothing "
         f"was deleted or written."
     )
+    if allow_corrected_code and not target:
+        return (
+            f"{reason} --allow-corrected-code needs DB_NAME set to a scratch copy; it is "
+            f"empty, and an empty name connects to the database named after the user."
+        )
     if allow_corrected_code:
         return (
             f"{reason} --allow-corrected-code does not apply to the working database "

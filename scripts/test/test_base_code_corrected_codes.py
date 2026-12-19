@@ -138,14 +138,18 @@ def test_main_refuses_a_listed_code_with_exit_status_1(monkeypatch, capsys):
         (True, "LAW7", True),
         (True, " law7 ", True),
         (True, "law7_scratch", False),
+        (True, "", True),
+        (True, "   ", True),
     ],
 )
 def test_override_applies_only_outside_the_working_database(allow, db_name, refused):
     reason = module.corrected_code_refusal("TK_RF", allow, db_name)
 
     assert (reason is not None) == refused
-    if allow and refused:
+    if allow and refused and db_name.strip():
         assert "does not apply to the working database" in reason
+    if allow and refused and not db_name.strip():
+        assert "needs DB_NAME set to a scratch copy" in reason
     assert module.corrected_code_refusal("SK_RF", allow, db_name) is None
 
 
