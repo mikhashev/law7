@@ -31,7 +31,6 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup, CData, NavigableString
@@ -1146,6 +1145,72 @@ def _text_after(block, tag) -> str:
 _BLOCK_TAGS = ["h3", "h4", "p", "div"]
 
 _ARTICLE_HEADING = re.compile(r"^Статья\s+(\d+(?:[\.\-]\d+)*)\.?\s*(.+)$", re.IGNORECASE)
+_STRUCTURAL_HEADING = re.compile(
+    r"^(?i:Раздел|Подраздел|Глава|§)\s+(?:(?i:[IVXLCDM]+)|\d+(?:[.\-]\d+)*)"
+    r"(?:\.\s+\S|(?![.\-\d])\s+[А-ЯЁ])"
+)
+
+# Standalone UI lines that can appear as leaf blocks inside reader_*_body.
+# Every pattern is anchored for re.fullmatch so ordinary legal sentences stay intact.
+_UI_PATTERNS = (
+    # Social media and sharing
+    r"^Поделиться$",
+    r"^(ВКонтакте|Telegram|Одноклассники|VK|OK|Rutube|YouTube)$",
+    r"^Telegram-канал$",
+    r"^Скопировать ссылку$",
+    r"^Переслать на почту$",
+    r"^Распечатать$",
+    # Links and navigation
+    r"^Прямая ссылка на материал(?::?\s*https?://\S+)?$",
+    r"^https?://\S+$",
+    r"^или по банку документов$",
+    r"^(События|Структура|Видео и фото|Документы|Контакты|Поиск)$",
+    r"^(О портале|О сайте|Карта сайта)$",
+    r"^Найти документ$",
+    r"^Официальные сетевые ресурсы$",
+    r"^Информационные ресурсы$",
+    # Search/form elements
+    r"^(Название документа или его номер|Текст в документе)$",
+    r"^(Указ|Распоряжение|Федеральный закон|Федеральный конституционный закон|"
+    r"Послание|Закон Российской Федерации о поправке к Конституции Российской Федерации|Кодекс)$",
+    r"^Дата вступления в силу(?::.*)?$",
+    r"^или дата принятия(?::.*)?$",
+    r"^(Введите запрос|Искать на сайте|Найти)$",
+    r"^Официальный портал правовой информации(?:\s+\S.*)?$",
+    # Footer and administrative
+    r"^\d{4}\s+год\.?$",
+    r"^Администрация Президента России(?:[,\s]+\d{4}.*)?$",
+    r"^Официальный сайт президента России(?:\s+\S.*)?$",
+    r"^Для СМИ$",
+    r"^Специальная версия для людей с ограниченными возможностями$",
+    r"^Правовая и техническая информация$",
+    # Footer links
+    r"^(Конституция России|Государственная символика)$",
+    r"^Обратиться к Президенту$",
+    r"^Президент России\s*[—-]\s*гражданам школьного возраста$",
+    r"^Виртуальный тур по\s*Кремлю$",
+    r"^Владимир Путин\s*[—-]\s*личный сайт$",
+    r"^Дикая природа России$",
+    r"^Путин\.\s*\d+\s+лет$",
+    r"^Написать в редакцию$",
+    # License
+    r"^Creative Commons Attribution \d\.\d(?:\s+\S.*)?$",
+    r"^Все материалы сайта доступны по лицензии(?::?\s*.*)?$",
+    # Form elements and pagination labels
+    r"^Электронная почта адресата$",
+    r"^Отправить$",
+    r"^Текст$",
+    r"^(Предыдущая|Следующая)$",
+    r"^(Показать предыдущую страницу документа|Показать следующую страницу документа)$",
+    r"^(Show previous page|Show next page)$",
+    r"^Просмотр отправляемого сообщения$",
+    r"^(Следующая|Предыдущая)\s+новость$",
+    r"^Код\s+для\s+вставки\s+в\s+блог(?::.*)?$",
+)
+
+
+def _norm_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _is_container(element) -> bool:
@@ -1436,208 +1501,18 @@ class BaseCodeImporter:
         # No length limit: a body paragraph of 9 or of 20,000 characters is article text
         # (issue #171). The parsers call this only for text inside an article.
 
-        # Section/chapter headers (already filtered in existing code)
-        if text.startswith(("Раздел", "Глава", "Подраздел")):
+        if _STRUCTURAL_HEADING.match(text):
             return False, "section_header"
 
-        # Section/subsection headers that are structural titles, not content
-        # 1. Section symbol headers (e.g., "§ 7. Некоммерческие унитарные организации")
-        if re.match(r"^§\s+\d+\.?\s*[А-Яа-яЁёA-Za-z].*", text):
-            return False, "section_symbol_header"
-
-        # 2. Numbered section titles followed by parenthetical amendment note
-        # Only filter SHORT titles (under 100 chars) to avoid filtering real article content
-        # Real article content like part 5 of article 1.3 can be 300+ chars with amendment notes
-        if re.match(r"^\d+\.\s+[А-Яа-яЁё].*\s*\(.*(?:дополнение| редакция| редакции| утратил).+\)", text, re.IGNORECASE):
-            if len(text) < 100:
-                return False, "subsection_title_with_amendment"
-
-        # First, clean text by removing UI noise that's embedded within content
-        # This handles cases where UI elements are concatenated with legal text
-        ui_substitution_patterns = [
-            # Pagination buttons embedded in text
-            (r"Показать предыдущую страницу документа", ""),
-            (r"Показать следующую страницу документа", ""),
-            (r"Show previous page", ""),
-            (r"Show next page", ""),
-            # Share buttons embedded in text
-            (r"Поделиться\s*", ""),
-            (r"Подписаться\s*", ""),
-            # Other common embedded UI
-            (r"Версия официального сайта для мобильных устройств\s*", ""),
-            (r"Текст\s*", ""),
-            # NEW: Concatenated social media names (no spaces)
-            (r"ВКонтактеTelegramОдноклассникиVKRutubeYouTube", ""),
-            (r"ВКонтакте\s*Telegram\s*Одноклассники", ""),
-            (r"VK\s*OK\s*Rutube", ""),
-            # NEW: Concatenated navigation elements
-            (r"СобытияСтруктураВидео\s*и\s*фотоДокументыКонтактыПоиск", ""),
-            (r"Официальные\s+сетевые\s+ресурсы", ""),
-            (r"Президент\s+России", ""),
-            # NEW: Concatenated share buttons
-            (r"Скопировать\s+ссылкуПереслать\s+на\s+почтуРаспечатать", ""),
-            (r"Переслать\s+материал\s+на\s+почтуПросмотр\s+отправляемого\s+сообщения", ""),
-            # NEW: Footer patterns
-            (r"Администрация\s+Президента\s+России\s*\d{4}\s+год", ""),
-            (r"Официальный\s+сайт\s+президента\s+России", ""),
-            (r"Правовая\s+и\s+техническая\s+информация", ""),
-            (r"О\s+порталеОб\s+использовании\s+информации\s+сайта", ""),
-            # NEW: Government.ru specific patterns
-            (r"Email\s+адресата\*Введите\s+корректый\s+EmailТекст\s+сообщенияGovernment\.ru:", ""),
-            (r"Введите\s+корректый\s+Email", ""),
-            (r"Текст\s+сообщенияGovernment\.ru:", ""),
-            (r"Government\.ru:Отправить", ""),
-            (r"СпасибоВниманиеТекст\s+сообщенияGovernment\.ru:", ""),
-            (r"Спасибо\s*Внимание", ""),
-            # NEW: Government.ru navigation
-            (r"Правительство\s+РоссииПредседатель\s+ПравительстваВице-премьерыМинистерства\s+и\s+ведомства", ""),
-            (r"Правительство\s+России", ""),
-            (r"Председатель\s+Правительства", ""),
-            (r"Вице-премьеры", ""),
-            (r"Министерства\s+и\s+ведомства", ""),
-            (r"МинистрыСоветы\s+и\s+комиссии", ""),
-            (r"По\s+регионамОбращения", ""),
-            (r"ГосуслугиРабота\s+Правительства", ""),
-            (r"ДемографияЗдоровьеОбразованиеКультураОбществоГосударствоЗанятость\s+и\s+труд", ""),
-            (r"Технологическое\s+развитиеЭкономика\.\s+РегулированиеФинансыСоциальные\s+услугиЭкологияЖильё\s+и\s+городаТранспорт\s+и\s+связьЭнергетикаПромышленностьСельское\s+хозяйствоРегиональное\s+развитиеДальний\s+ВостокРоссия\s+и\s+мирБезопасностьПраво\s+и\s+юстиция", ""),
-            # NEW: Government.ru document types
-            (r"СтратегииГосударственные\s+программыНациональные\s+проектыРазвернуть", ""),
-            (r"РазвернутьДокументыИзбранные\s+документы\s+со\s+справками\s+к\s+ним", ""),
-            (r"Поиск\s+по\s+всем\s+документамВид\s+документаПостановление\s+Правительства\s+Российской\s+ФедерацииРаспоряжение\s+Правительства\s+Российской\s+ФедерацииРаспоряжение\s+Президента\s+Российской\s+ФедерацииУказ\s+Президента\s+Российской\s+ФедерацииФедеральный\s+законФедеральный\s+конституционный\s+законКодекс", ""),
-            (r"Вид\s+документаПостановление\s+Правительства\s+Российской\s+ФедерацииРаспоряжение\s+Правительства\s+Российской\s+Федерации", ""),
-            (r"НомерЗаголовок\s+или\s+текст\s+документаДата\s+подписанияНайти", ""),
-            (r"Заголовок\s+или\s+текст\s+документа", ""),
-            (r"Дата\s+подписанияНайти", ""),
-            (r"Поиск\s+по\s+документамстраница", ""),
-            (r"Показать\s+еще", ""),
-            # NEW: Font size controls
-            (r"Маленький\s+размер\s+шрифтаНормальный\s+размер\s+шрифтаБольшой\s+размер\s+шрифтаВключить/выключить\s+отображение\s+изображенийВклВыкл", ""),
-            (r"Маленький\s+размер\s+шрифта", ""),
-            (r"Нормальный\s+размер\s+шрифта", ""),
-            (r"Большой\s+размер\s+шрифта", ""),
-            (r"Включить/выключить\s+отображение\s+изображений", ""),
-            # NEW: Browser links
-            (r"ChromeFirefoxInternet\s+ExplorerOperaSafari", ""),
-            (r"Вы\s+пользуетесь\s+устаревшей\s+версией\s+браузера", ""),
-            (r"Внимание!\s+Вы\s+используете\s+устаревшую\s+версию\s+браузера", ""),
-            # NEW: Blog embed
-            (r"Код\s+для\s+вставки\s+в\s+блогСкопировать\s+в\s+буфер", ""),
-            (r"Следующая\s+новость", ""),
-            (r"Предыдущая\s+новость", ""),
-        ]
-
-        original_text = text
-        for pattern, replacement in ui_substitution_patterns:
-            text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
-
-        # Log if text was cleaned
-        if text != original_text:
-            logger.debug(
-                f"[{source}] Cleaned embedded UI from '{original_text[:50]}...' "
-                f"(article: {article_number})"
-            )
-            # After cleaning, check if anything but UI text was there
-            if not re.search(r"\w", text):
-                return False, "cleaned_empty"
-
-        # UI noise patterns to filter (standalone UI elements)
-        ui_patterns = [
-            # Social media and sharing
-            r"^Поделиться$",
-            r"^(ВКонтакте|Telegram|Одноклассники|VK|OK|Rutube|YouTube)$",
-            r"^Telegram-канал$",
-            r"^Скопировать ссылку$",
-            r"^Переслать на почту$",
-            r"^Распечатать$",
-            # Links and navigation
-            r"^Прямая ссылка на материал",
-            r"^https?://\S+$",
-            r"или по банку документов",
-            # Navigation items
-            r"^(События|Структура|Видео и фото|Документы|Контакты|Поиск)$",
-            r"^(О портале|О сайте|Карта сайта)$",
-            r"^Найти документ$",
-            r"^Официальные сетевые ресурсы$",
-            r"Информационные ресурсы",
-            # Search/form elements
-            r"^(Название документа или его номер|Текст в документе)$",
-            r"^Вид документаВсе$",
-            r"^(Указ|Распоряжение|Федеральный закон|Федеральный конституционный закон|Послание|Закон Российской Федерации о поправке к Конституции Российской Федерации|Кодекс)$",
-            r"^Дата вступления в силу",
-            r"^или дата принятия",
-            r"^(Введите запрос|Искать на сайте|Найти)$",
-            r"^Официальный портал правовой информации",
-            # Footer and administrative
-            r"^\d{4}\s+год\.?$",
-            r"^Администрация Президента России",
-            r"^Официальный сайт президента России",
-            r"Для СМИ$",
-            r"Специальная версия для людей с ограниченными возможностями",
-            r"^Правовая и техническая информация$",
-            # Footer links
-            r"^(Конституция России|Государственная символика)$",
-            r"Обратиться к Президенту",
-            r"Президент России[—-]гражданам школьного возраста",
-            r"Виртуальный тур поКремлю",
-            r"Владимир Путин[—-]личный сайт",
-            r"Дикая природа России",
-            r"Путин\. \d+ лет",
-            r"^Написать в редакцию$",
-            # License
-            r"Creative Commons Attribution \d\.\d",
-            r"Все материалы сайта доступны по лицензии",
-            # Form elements
-            r"^Электронная почта адресата$",
-            r"^Отправить$",
-            # General UI labels
-            r"^Текст$",
-            # Pagination buttons
-            r"^(Показать предыдущую страницу документа|Показать следующую страницу документа)$",
-            r"^(Show previous page|Show next page)$",
-            # NEW: Multi-line concatenated UI
-            r"^Просмотр отправляемого сообщения$",
-            r"^Электронная почта адресатаОтправить$",
-            r"^Переслать материал на почтуПросмотр отправляемого сообщения$",
-            # NEW: Government.ru specific patterns
-            r"^Email\s+адресата\*",
-            r"^Текст\s+сообщенияGovernment\.ru:$",
-            r"^Government\.ru:Отправить$",
-            r"^СпасибоВнимание",
-            r"^Правительство\s+РоссииПредседатель",
-            r"^СтратегииГосударственные\s+программыНациональные\s+проекты",
-            r"^РазвернутьДокументыИзбранные",
-            r"^Вид\s+документаПостановление\s+Правительства",
-            r"^НомерЗаголовок\s+или\s+текст",
-            r"^Поиск\s+по\s+документамстраница",
-            r"^Маленький\s+размер\s+шрифтаНормальный",
-            r"^ChromeFirefoxInternet\s+Explorer",
-            r"^Код\s+для\s+вставки\s+в\s+блог",
-            r"^Вы\s+пользуетесь\s+устаревшей",
-            r"^Следующая\s+новость$",
-            r"^Предыдущая\s+новость$",
-            # NEW: Concatenated document titles (government.ru repeats these)
-            r"^\d{1,2}\s+дня\s+прошлый\s+день\d{1,2}\s+дня\s+назад",
-            r"^\d{1,2}\s+дня\s+прошлый\s+день",
-        ]
-
-        # Now check against standalone UI patterns (text that's entirely UI noise)
-        for pattern in ui_patterns:
-            if re.search(pattern, text, re.IGNORECASE):
+        # Standalone UI noise patterns (matched against the whole block via fullmatch)
+        for pattern in _UI_PATTERNS:
+            if re.fullmatch(pattern, text, re.IGNORECASE):
                 logger.debug(
                     f"[{source}] Filtered '{text[:50]}...' "
                     f"(article: {article_number}, pattern: {pattern})"
                 )
                 return False, f"ui_pattern_{pattern[:20]}"
 
-        # Character ratio checks
-        total = len(text)
-        digit_ratio = sum(c.isdigit() for c in text) / total if total > 0 else 0
-
-        # High digit ratio (>40%) suggests encoded data
-        if digit_ratio > 0.4:
-            return False, f"high_digit_ratio_{digit_ratio:.2f}"
-
-        # Passed all checks - this is valid content
         return True, None
 
 
@@ -1846,11 +1721,7 @@ class BaseCodeImporter:
                 current_paragraphs.append(text)
             return
 
-        if re.match(
-            r"^(?:Раздел|Подраздел|Глава|§)\s+[0-9IVX]+(?:[.\s]|$)",
-            paragraph_match.group(2),
-            re.IGNORECASE,
-        ):
+        if _STRUCTURAL_HEADING.match(paragraph_match.group(2)):
             return
 
         current_paragraphs.append(text)
@@ -2411,9 +2282,23 @@ class BaseCodeImporter:
             self._start_parse()
             # Phase 1: Extract all raw articles from all pages (without validation)
             all_raw_articles = []
-            for i, page_html in enumerate(html):
-                raw_articles = self._extract_raw_articles_from_government_page(page_html, code_id)
+            current_article = None
+            current_paragraphs: List[str] = []
+            for page_index, page_html in enumerate(html):
+                raw_articles, current_article, current_paragraphs = (
+                    self._extract_raw_articles_from_government_page(
+                        page_html,
+                        code_id,
+                        current_article,
+                        current_paragraphs,
+                        is_continuation=page_index > 0,
+                    )
+                )
                 all_raw_articles.extend(raw_articles)
+            if current_article:
+                finished = self._finish_article(current_article, current_paragraphs, code_id, "government")
+                if finished:
+                    all_raw_articles.append(finished)
             logger.info(f"Extracted {len(all_raw_articles)} raw articles from {len(html)} pages")
 
             # Phase 2: Validate all articles together with full context
@@ -2430,7 +2315,14 @@ class BaseCodeImporter:
             # Single page - use existing method
             return self._parse_single_government_page(html, code_id)
 
-    def _extract_raw_articles_from_government_page(self, html: str, code_id: str) -> List[Dict[str, Any]]:
+    def _extract_raw_articles_from_government_page(
+        self,
+        html: str,
+        code_id: str,
+        current_article: Optional[Dict[str, Any]] = None,
+        current_paragraphs: Optional[List[str]] = None,
+        is_continuation: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]], List[str]]:
         """
         Extract raw articles from a government.ru HTML page (no validation).
 
@@ -2440,15 +2332,19 @@ class BaseCodeImporter:
         Args:
             html: HTML content
             code_id: Code identifier
+            current_article: Open article carried over from the previous page
+            current_paragraphs: Paragraphs accumulated for current_article so far
+            is_continuation: True when parsing a page after the first; deduplicates
+                government.ru page-join overlap and repeated trailing headings
 
         Returns:
-            List of raw article dictionaries (with unvalidated article_number)
+            Tuple of (raw_articles_list, current_article, current_paragraphs)
         """
         soup = _parse_code_html(html)
 
         raw_articles = []
-        current_article = None
-        current_paragraphs = []
+        if current_paragraphs is None:
+            current_paragraphs = []
 
         # Track extracted article numbers to prevent duplicates from overlapping divs
         extracted_article_numbers = set()
@@ -2469,58 +2365,99 @@ class BaseCodeImporter:
                 logger.debug(f"[{code_id}] Skipping duplicate article {finished['article_number']}")
 
         # CRITICAL: government.ru has content in <div class="reader_article_body">
-        # We must ONLY process elements within these divs to avoid picking up UI noise
+        # Live pages nest a second reader_article_body inside the outer one; read
+        # only innermost divs so each block is processed once.
         article_body_divs = soup.find_all("div", class_="reader_article_body")
 
         if not article_body_divs:
             logger.warning(f"[{code_id}] No reader_article_body divs found in HTML")
-            return []
+            return [], current_article, current_paragraphs
 
-        # Process the leaf blocks within each reader_article_body div: a block holding other
-        # blocks would read as one heading with the body inside it (issue #171).
-        for article_body in article_body_divs:
+        inner_divs = [
+            div
+            for div in article_body_divs
+            if not div.find("div", class_="reader_article_body")
+        ]
+        blocks = []
+        for article_body in inner_divs or article_body_divs:
             for element in article_body.find_all(["h3", "h4", "p", "div"]):
-                if _is_container(element):
-                    continue
+                if not _is_container(element):
+                    blocks.append(element)
 
-                text = _block_text(element)
-                heading_text, body_lines = _heading_parts(element, text)
+        start_index = 0
+        if is_continuation and current_article and not current_paragraphs:
+            # A bodyless heading at the bottom of the previous page can repeat at
+            # the top of this page after a stray overlap fragment.
+            for idx, element in enumerate(blocks):
+                heading_text, _ = _heading_parts(element, _block_text(element))
                 article_match = _ARTICLE_HEADING.match(heading_text)
-
                 if article_match:
-                    # Save previous article
-                    finish_current()
+                    if article_match.group(1) == current_article["article_number"]:
+                        current_article = {
+                            "article_number": article_match.group(1),
+                            "_printed_number": element.has_attr("data-law7-printed-number"),
+                            "article_title": heading_text,
+                            "article_text": "",
+                        }
+                        current_paragraphs = []
+                        self._expected_paragraph_num = 1
+                        start_index = idx + 1
+                    break
 
-                    # Start new article (keep raw number for now)
-                    current_article = {
-                        "article_number": article_match.group(1),  # Raw number
-                        "_printed_number": element.has_attr("data-law7-printed-number"),
-                        "article_title": heading_text,
-                        "article_text": "",
-                    }
-                    current_paragraphs = []
-                    # Reset paragraph counter for new article
-                    self._expected_paragraph_num = 1
-                elif current_article and text:
-                    body_lines = [text]
-                else:
-                    continue
+        checking_page_overlap = bool(is_continuation and current_article and current_paragraphs)
 
-                for line in body_lines:
-                    if re.match(r"^(\d+)\.\s*(.+)$", line):
-                        current_paragraphs.append(line)
+        for element in blocks[start_index:]:
+            text = _block_text(element)
+            heading_text, body_lines = _heading_parts(element, text)
+            article_match = _ARTICLE_HEADING.match(heading_text)
+
+            if article_match:
+                checking_page_overlap = False
+                finish_current()
+
+                current_article = {
+                    "article_number": article_match.group(1),  # Raw number
+                    "_printed_number": element.has_attr("data-law7-printed-number"),
+                    "article_title": heading_text,
+                    "article_text": "",
+                }
+                current_paragraphs = []
+                self._expected_paragraph_num = 1
+            elif current_article and text:
+                body_lines = [text]
+            else:
+                continue
+
+            for line in body_lines:
+                numbered = re.match(r"^(\d+)\.\s*(.+)$", line)
+                if numbered:
+                    if _STRUCTURAL_HEADING.match(numbered.group(2)):
                         continue
-                    # Use helper function to filter UI noise
+                else:
                     is_valid, _ = self._is_valid_article_content(
                         line, "government", current_article.get("article_number")
                     )
-                    if is_valid:
-                        current_paragraphs.append(line)
+                    if not is_valid:
+                        continue
 
-        # Don't forget the last article
-        finish_current()
+                if checking_page_overlap:
+                    norm_line = _norm_ws(line)
+                    if norm_line and any(
+                        norm_line in _norm_ws(prev_p) for prev_p in current_paragraphs[-3:]
+                    ):
+                        continue
+                    if (
+                        current_paragraphs
+                        and norm_line.startswith(_norm_ws(current_paragraphs[-1]))
+                    ):
+                        current_paragraphs[-1] = line
+                        checking_page_overlap = False
+                        continue
+                    checking_page_overlap = False
 
-        return raw_articles
+                current_paragraphs.append(line)
+
+        return raw_articles, current_article, current_paragraphs
 
     def _validate_and_correct_articles(self, raw_articles: List[Dict], code_id: str, source: str = "pravo") -> List[Dict[str, Any]]:
         """
@@ -2615,7 +2552,11 @@ class BaseCodeImporter:
         """
         self._start_parse()
         # Extract raw articles from the page
-        raw_articles = self._extract_raw_articles_from_government_page(html, code_id)
+        raw_articles, current_article, current_paragraphs = self._extract_raw_articles_from_government_page(html, code_id)
+        if current_article:
+            finished = self._finish_article(current_article, current_paragraphs, code_id, "government")
+            if finished:
+                raw_articles.append(finished)
 
         # Validate and correct article numbers with context
         validated_articles = self._validate_and_correct_articles(raw_articles, code_id, source="government")

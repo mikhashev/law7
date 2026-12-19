@@ -148,7 +148,11 @@ uv run python scripts/import/import_base_code.py --help
 - no paragraph is dropped for its length;
 - no numbered paragraph is dropped for its number. When a part number skips ahead of the expected one (`1.`, a repeal note, `3.`), the kremlin parser keeps the paragraph, logs the gap and lists it under `numbering_gaps` in its parse result;
 - a part number printed as `3<sup>1</sup>.` is read as `3.1.`. kremlin.ru prints such numbers as plain digits (`31.`), and those are kept as printed;
-- an article heading followed by no body text is handled the same way by all three parsers: the article is skipped, the warning `heading without body` is logged, and its number is listed under `headings_without_body` in the parse result. An empty text could not be stored anyway.
+- an article heading followed by no body text is handled the same way by all three parsers: the article is skipped, the warning `heading without body` is logged, and its number is listed under `headings_without_body` in the parse result. An empty text could not be stored anyway;
+- structural headings (`Раздел`, `Подраздел`, `Глава`, `§`) are matched case-insensitively as label, number, and title so uppercase headings are dropped while body sentences starting with heading words or decimal references (such as `Глава 10.1 настоящего Кодекса...`) are kept;
+- digit-heavy paragraphs and short numbered parts carrying parenthetical amendment notes are kept;
+- UI noise filters match whole standalone lines only (`re.fullmatch`), never substrings inside article text;
+- the `government.ru` parser carries an open article across pages, deduplicating overlapping page-join text and repeated headings when a bodyless heading sits at the bottom of a page.
 
 kremlin.ru splits its pages at a character count, sometimes inside a word (`инс` / `танции`) and sometimes between two words with no space left on either side (`в случае` / `исполнения`). The two cases look the same in the HTML, so the text of consecutive pages is still joined with a paragraph break.
 
