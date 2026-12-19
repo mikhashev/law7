@@ -32,7 +32,7 @@ A contributor whose pull request changes something a user can see adds a line un
 ### Development
 
 - The rule *Official sources only* covers every country and says what a test may cite (AGENTS.md, CONTRIBUTING.md, the country proposal template); the commit hook and the CI Hygiene job refuse an added line that names a commercial source host listed in `scripts/tools/git-hooks/config.toml` ([#176](https://github.com/mikhashev/law7/issues/176)).
-- The glossary checker (`scripts/tools/check_glossary.py`, run by the CI Hygiene job) enforces the rule *one row per word*: a term with rows in two places of `docs/GLOSSARY.md`, in two sections or twice in one, fails the check.
+- The glossary checker (`scripts/tools/check_glossary.py`, run by the CI Hygiene job) enforces the rule *one row per word*: a term with rows in two places of `docs/GLOSSARY.md`, in two sections or twice in one, fails the check ([#204](https://github.com/mikhashev/law7/pull/204)).
 
 ## [0.1.2] - 2026-12-17
 
