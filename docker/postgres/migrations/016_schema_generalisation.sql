@@ -38,8 +38,12 @@
 --   * Russia's id is read with SELECT id FROM countries WHERE code = 'RU',
 --     never written as a constant.
 --   * Idempotent: every statement is guarded by the existence and the current
---     shape of its object; a second run changes no object and no row.
---   * One transaction. The backfill rewrites every documents row once (the
+--     shape of its object; a second run changes no object and no row. A table
+--     that may be absent (regional_codes and the other tables of 001_phase7c)
+--     is looked up in current_schema(), where information_schema is read.
+--   * One transaction. Its first statement locks documents (ACCESS EXCLUSIVE)
+--     until COMMIT, so no row is written between the refusals and the
+--     backfill. The backfill rewrites every documents row once (the
 --     updated_at trigger is held off for it, so updated_at keeps its value);
 --     run VACUUM ANALYZE documents after the commit, outside a transaction.
 --   * Order on a restored backup: after 004 (which writes an older comment on
@@ -53,6 +57,16 @@ BEGIN;
 -- -----------------------------------------------------------------------------
 -- 1. Refusals, before any change and before any UPDATE of documents
 -- -----------------------------------------------------------------------------
+-- documents is locked first, so no row can be written between the checks below
+-- and the backfill of step 5. In a DO block because init.sql runs this text in
+-- autocommit, where a bare LOCK TABLE is an error; there the lock is released at
+-- once, in the migration's transaction it is held to COMMIT.
+DO $$
+BEGIN
+  LOCK TABLE documents IN ACCESS EXCLUSIVE MODE;
+END
+$$;
+
 DO $$
 DECLARE
   legacy_tables CONSTANT TEXT[] := ARRAY[
@@ -143,7 +157,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF to_regclass('regional_codes') IS NOT NULL THEN
+  IF to_regclass(format('%I.regional_codes', current_schema())) IS NOT NULL THEN
     SELECT data_type INTO column_type FROM information_schema.columns
       WHERE table_schema = current_schema() AND table_name = 'regional_codes'
         AND column_name = 'country_id';
@@ -204,7 +218,7 @@ ALTER TABLE countries ALTER COLUMN fts_config SET NOT NULL;
 -- -----------------------------------------------------------------------------
 DO $$
 BEGIN
-  IF to_regclass('regional_codes') IS NOT NULL AND (
+  IF to_regclass(format('%I.regional_codes', current_schema())) IS NOT NULL AND (
     SELECT data_type FROM information_schema.columns
     WHERE table_schema = current_schema() AND table_name = 'regional_codes'
       AND column_name = 'country_id'
@@ -235,7 +249,7 @@ BEGIN
         legacy_table);
       IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
-        WHERE conrelid = to_regclass(quote_ident(legacy_table))
+        WHERE conrelid = to_regclass(format('%I.%I', current_schema(), legacy_table))
           AND conname = legacy_table || '_country_code_check'
       ) THEN
         EXECUTE format(

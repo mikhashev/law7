@@ -154,6 +154,34 @@ def test_the_eo_number_refusal_comes_before_any_change_to_documents(body: str):
     assert "DELETE" not in helpers._code_only(body).replace("ON DELETE CASCADE", "")
 
 
+def test_documents_is_locked_before_the_refusals(body: str):
+    """No row can be written between the eo_number check and the backfill of documents."""
+    code = " ".join(helpers._strip_comments(body).split())
+    lock = "DO $$ BEGIN LOCK TABLE documents IN ACCESS EXCLUSIVE MODE; END $$;"
+    assert code.startswith(lock), code[:120]
+    assert code.count("LOCK TABLE") == 1
+    assert code.index(lock) < code.index("016 refused")
+    # init.sql runs the same text in autocommit, where a bare LOCK TABLE is an error.
+    init = " ".join(helpers._strip_comments(_read(INIT_SQL)).split())
+    assert init.count("LOCK TABLE") == 1 and lock in init
+
+
+def test_an_optional_table_is_looked_up_where_information_schema_is_read(body: str):
+    """to_regclass of a bare name searches the whole search_path; information_schema is read
+    in current_schema() only, so a table found elsewhere would be judged by a missing column."""
+    code = helpers._strip_comments(body)
+    assert "to_regclass('regional_codes')" not in code
+    assert "to_regclass(quote_ident(" not in code
+    assert code.count("to_regclass(format('%I.regional_codes', current_schema()))") == 2
+    assert "to_regclass(format('%I.%I', current_schema(), legacy_table))" in code
+    # Every read: the schema filter must come before column_name. 016 reads no other view.
+    assert code.count("information_schema.") == 6
+    reads = re.findall(r"information_schema\.columns\s+WHERE\s+(.*?)\bcolumn_name\b", code, re.S)
+    assert len(reads) == 6
+    for where in reads:
+        assert "table_schema = current_schema()" in where, where
+
+
 def test_every_refusal_raises_an_exception(body: str):
     code = helpers._strip_comments(body)
     raises = re.findall(r"RAISE (\w+) '016 refused", code)
