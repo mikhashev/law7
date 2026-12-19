@@ -166,7 +166,10 @@ The signature shares of §1 (*Provenance*) are re-measured by a stratified sampl
 python scripts/tools/provenance/capture_sample.py --database law7_scratch --dry-run    # the design; no request, no write
 python scripts/tools/provenance/capture_sample.py --database law7_scratch --limit 500  # capture, repeat until done
 python scripts/tools/provenance/capture_sample.py --database law7_scratch --report     # per-stratum results, JSON
+python scripts/tools/provenance/capture_sample.py --database law7_scratch --refetch-not-bound  # fetch not_bound documents once more
 ```
+
+`--refetch-not-bound` (`law7.capture_sample@0.1.2`; with `--dry-run` it only lists the documents) fetches the `.sig` and the PDF once more, from the recorded URIs, for each sampled document whose latest check by the current verifier version is `not_bound` with `message_digest_mismatch`. Per document it reports whether each hash is the same as in that check or changed, and the new verdict: a changed PDF means the portal replaced the file; the same PDF and `.sig` mean it serves a signature that does not match the file. The rows follow the capture: every attempt is a retrieval, identical bytes reuse their artifact row, new bytes are a new row and the old one is kept, marked `superseded_by` it (ADR 0001), and a (PDF, signature) pair already checked by this verifier version keeps its one check. Each document is fetched once more only: once a PDF and a `.sig` were retrieved after its first such check, it is no longer selected, while a failed attempt is tried again by the next run.
 
 The design is fixed before the run (`law7.capture_sample@0.1.0`, seed `law7-104`, checks by `law7.verify_sig@0.1.0`). `law7.capture_sample@0.1.1` changes only the order below; `law7.verify_sig@0.1.1` reads a signer certificate, its public key and the signed attributes as carried when their length ends in the octet `0x80`; 0.1.0 re-encoded them, and a certificate of such a length made the check `signature_unparseable` ([issue #186](https://github.com/mikhashev/law7/issues/186)):
 

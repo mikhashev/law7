@@ -31,6 +31,15 @@ in docs/SCOPE.md section 1.4; the sample design in docs/SCOPE.md section 3.1).
 * **Resumable.** A document that already has a check by this verifier version is skipped.
   ``--recheck`` checks documents again with a newer verifier version, reading the kept
   ``.sig`` by its key instead of fetching it.
+* **Fetched once more.** ``--refetch-not-bound`` fetches the ``.sig`` and the PDF again, from
+  the URIs recorded, for every sampled document whose latest check by this verifier version
+  is ``not_bound`` with ``message_digest_mismatch``, and says per document whether each hash
+  is the same as in that check or changed, and the new verdict. The rows are written as by a
+  capture: every attempt a retrieval; identical bytes reuse their artifact row; new bytes are
+  a new row, and the old row is kept and marked ``superseded_by`` it; a check is added only
+  for a (PDF, signature) pair this verifier version has not checked. A document is fetched
+  once: it is not selected again after a complete PDF and ``.sig`` retrieval later than its
+  first such check, so a failed attempt is tried again by the next run.
 * **Safety.** The database comes only from ``--database`` (never ``DB_NAME``); host, port,
   user and password come from the pipeline settings. The tool prints the target before it
   starts, refuses a database without migrations 013 and 014, refuses the working ``law7``
@@ -43,6 +52,8 @@ Usage::
     python scripts/tools/provenance/capture_sample.py --database law7_104_scratch --dry-run
     python scripts/tools/provenance/capture_sample.py --database law7_104_scratch --limit 30
     python scripts/tools/provenance/capture_sample.py --database law7_104_scratch --report
+    python scripts/tools/provenance/capture_sample.py --database law7_104_scratch \
+        --refetch-not-bound --dry-run
 """
 
 from __future__ import annotations
@@ -69,7 +80,7 @@ for _path in (_HERE, _HERE.parents[1]):  # verify_sig, then scripts/ (for core.c
 import verify_sig as vs  # noqa: E402
 
 CAPTURE_ID = "law7.capture_sample"
-CAPTURE_VERSION = "0.1.1"
+CAPTURE_VERSION = "0.1.2"
 USER_AGENT = f"{CAPTURE_ID}/{CAPTURE_VERSION} (+https://github.com/mikhashev/law7)"
 DEFAULT_BASE_URL = "http://publication.pravo.gov.ru"
 WORKING_DATABASE = "law7"
@@ -792,6 +803,35 @@ class RecheckCandidate:
     signature_key: str | None
 
 
+@dataclass
+class RefetchCandidate:
+    """A document whose latest check by this verifier version is ``not_bound`` with one of
+    the reasons asked for, with the artifacts that check was made on."""
+
+    document_id: str
+    content_bound: str
+    reason: str
+    verified_at: datetime
+    content_artifact_id: str
+    content_uri: str
+    content_sha256: str
+    content_bytes_len: int
+    signature_artifact_id: str
+    signature_uri: str
+    signature_sha256: str
+    signature_bytes_len: int
+
+
+@dataclass
+class WriteResult:
+    """What a write changed, as the database answered: per artifact type ``new`` (a row was
+    inserted) or ``reused`` (a row of the same URI, type and sha256 was there); the check
+    ``new``, ``existing`` (this pair and verifier version were checked before) or None."""
+
+    artifacts: dict[str, str] = field(default_factory=dict)
+    check: str | None = None
+
+
 class Store(Protocol):
     def schema_present(self) -> bool: ...
 
@@ -803,7 +843,7 @@ class Store(Protocol):
 
     def checked(self, document_ids: list[str], verifier_id: str, version: str) -> set[str]: ...
 
-    def write(self, record: DocumentRecord) -> None: ...
+    def write(self, record: DocumentRecord) -> WriteResult: ...
 
     def outcomes(self, document_ids: list[str], verifier_id: str, version: str) -> dict: ...
 
@@ -817,6 +857,10 @@ class Store(Protocol):
         retrievals: list[RetrievalRow],
         check: CheckRow | None,
     ) -> None: ...
+
+    def refetch_candidates(
+        self, document_ids: list[str], verifier_id: str, version: str, reasons: tuple[str, ...]
+    ) -> list[RefetchCandidate]: ...
 
 
 FRAME_WHERE = "d.eo_number ~ '^[0-9]{16}$' AND d.publish_date IS NOT NULL"
@@ -849,6 +893,42 @@ INSERT_CHECK_SQL = (
     "CAST(:obs AS jsonb), :vid, :ver, :at) "
     "ON CONFLICT ON CONSTRAINT uq_signature_checks_per_verifier DO NOTHING"
 )
+
+# The latest check by this verifier version per document; selected when it is not_bound with
+# one of the reasons, unless a complete PDF and a complete .sig retrieval both came after the
+# document's first such check (the document was fetched once more already).
+REFETCH_SQL = """
+WITH checks AS (
+  SELECT p.document_id, c.content_bound, c.reason, c.verified_at,
+         p.id AS pid, p.source_uri AS puri, p.source_sha256 AS psha, p.source_bytes_len AS plen,
+         s.id AS sid, s.source_uri AS suri, s.source_sha256 AS ssha, s.source_bytes_len AS slen
+  FROM signature_checks c
+  JOIN source_artifacts p ON p.id = c.content_artifact_id
+  LEFT JOIN source_artifacts s ON s.id = c.signature_artifact_id
+  WHERE p.document_id = ANY(CAST(:ids AS uuid[]))
+    AND c.verifier_id = :vid AND c.verifier_version = :ver
+), latest AS (
+  SELECT DISTINCT ON (document_id) * FROM checks ORDER BY document_id, verified_at DESC
+), since AS (
+  SELECT document_id, min(verified_at) AS since FROM checks
+  WHERE content_bound = 'not_bound' AND reason = ANY(CAST(:reasons AS text[]))
+  GROUP BY document_id
+)
+SELECT l.document_id::text, l.content_bound, l.reason, l.verified_at,
+       l.pid::text, l.puri, l.psha, l.plen, l.sid::text, l.suri, l.ssha, l.slen
+FROM latest l JOIN since f USING (document_id)
+WHERE l.content_bound = 'not_bound' AND l.reason = ANY(CAST(:reasons AS text[]))
+  AND l.sid IS NOT NULL
+  AND NOT (
+    EXISTS (SELECT 1 FROM source_retrievals r WHERE r.document_id = l.document_id
+            AND r.artifact_type = 'pdf_as_published' AND r.artifact_id IS NOT NULL
+            AND r.attempted_at > f.since)
+    AND EXISTS (SELECT 1 FROM source_retrievals r WHERE r.document_id = l.document_id
+            AND r.artifact_type = 'detached_signature' AND r.artifact_id IS NOT NULL
+            AND r.attempted_at > f.since)
+  )
+ORDER BY l.document_id
+"""
 
 INSERT_RETRIEVAL_SQL = (
     "INSERT INTO source_retrievals (requested_uri, artifact_type, document_id, "
@@ -928,8 +1008,9 @@ class PostgresStore:
         )
         return {r[0] for r in rows}
 
-    def _artifact_id(self, a: ArtifactRow) -> str:
-        """Insert the artifact, or reuse the row of identical bytes at the same URI.
+    def _artifact_id(self, a: ArtifactRow) -> tuple[str, bool]:
+        """Insert the artifact, or reuse the row of identical bytes at the same URI; the id
+        and whether a row was inserted.
 
         New bytes for a document that already has a current artifact of this type mark the
         old row superseded_by the new one first (the foreign key is deferred, the partial
@@ -950,7 +1031,7 @@ class PostgresStore:
                     k=a.bytes_uri,
                     i=existing,
                 )
-            return existing
+            return existing, False
         # Deferred by the schema already; stated here so a caller's SET CONSTRAINTS cannot
         # turn the UPDATE before the INSERT into a violation.
         self._sql("SET CONSTRAINTS source_artifacts_superseded_by_fkey DEFERRED")
@@ -978,7 +1059,7 @@ class PostgresStore:
             n=a.source_bytes_len,
             buri=a.bytes_uri,
         )
-        return a.id
+        return a.id, True
 
     def _insert_retrieval(self, r: RetrievalRow, artifact_id: str | None) -> None:
         self._sql(
@@ -992,8 +1073,9 @@ class PostgresStore:
             aid=artifact_id,
         )
 
-    def _insert_check(self, c: CheckRow, content_id: str, signature_id: str | None) -> None:
-        self._sql(
+    def _insert_check(self, c: CheckRow, content_id: str, signature_id: str | None) -> bool:
+        """Insert the check; False when this pair and verifier version are already checked."""
+        inserted = self._sql(
             INSERT_CHECK_SQL,
             ca=content_id,
             sa=signature_id,
@@ -1011,6 +1093,7 @@ class PostgresStore:
             ver=c.verifier_version,
             at=c.verified_at,
         )
+        return inserted.rowcount == 1
 
     def _transaction(self, body: Callable[[], None]) -> None:
         try:
@@ -1022,19 +1105,25 @@ class PostgresStore:
         if self.commit:
             self.conn.commit()
 
-    def write(self, record: DocumentRecord) -> None:
+    def write(self, record: DocumentRecord) -> WriteResult:
         validate_record(record)
+        result = WriteResult()
 
         def body() -> None:
-            ids = {id(a): self._artifact_id(a) for a in record.artifacts}
+            ids = {}
+            for a in record.artifacts:
+                ids[id(a)], inserted = self._artifact_id(a)
+                result.artifacts[a.artifact_type] = "new" if inserted else "reused"
             for r in record.retrievals:
                 self._insert_retrieval(r, ids[id(r.artifact)] if r.artifact is not None else None)
             c = record.check
             if c is not None:
                 sig_id = ids[id(c.signature_artifact)] if c.signature_artifact else None
-                self._insert_check(c, ids[id(c.content_artifact)], sig_id)
+                inserted = self._insert_check(c, ids[id(c.content_artifact)], sig_id)
+                result.check = "new" if inserted else "existing"
 
         self._transaction(body)
+        return result
 
     def outcomes(self, document_ids: list[str], verifier_id: str, version: str) -> dict:
         """Per document: (class, reason label); class is a check status, failed or pending."""
@@ -1098,6 +1187,16 @@ class PostgresStore:
 
         self._transaction(body)
 
+    def refetch_candidates(
+        self, document_ids: list[str], verifier_id: str, version: str, reasons: tuple[str, ...]
+    ) -> list[RefetchCandidate]:
+        if not document_ids:
+            return []
+        rows = self._sql(
+            REFETCH_SQL, ids=document_ids, vid=verifier_id, ver=version, reasons=list(reasons)
+        )
+        return [RefetchCandidate(*row) for row in rows]
+
 
 def classify(served: bool | None, bound: str | None, tried: bool) -> str:
     if served is True:
@@ -1135,13 +1234,20 @@ def document_uris(base_url: str, eo_number: str) -> tuple[str, str]:
 
 
 def capture_document(
-    document: SampleDocument, fetcher: Fetcher, settings: Settings, clock=time.monotonic
+    document: SampleDocument,
+    fetcher: Fetcher,
+    settings: Settings,
+    clock=time.monotonic,
+    *,
+    uris: tuple[str, str] | None = None,
 ) -> tuple[DocumentRecord, dict[str, Any]]:
     """Fetch, hash and check one document; returns the rows and a log line.
 
-    The log line holds statuses, sizes, timings and the reason, never signer fields."""
+    ``uris`` is the (``.sig``, PDF) pair to request; by default the one built from
+    ``settings.base_url``. The log line holds statuses, sizes, timings and the reason, never
+    signer fields."""
     started = clock()
-    sig_uri, pdf_uri = document_uris(settings.base_url, document.eo_number)
+    sig_uri, pdf_uri = uris or document_uris(settings.base_url, document.eo_number)
     sig = fetcher.fetch(sig_uri, SIG, keep_bytes=True, store=settings.sig_store)
     parsed = vs.parse_signature(sig.last.raw) if sig.outcome == "ok" else None
     needs_streebog = parsed is not None and parsed.content_digest_name == vs.Streebog256.name
@@ -1293,6 +1399,105 @@ def recheck(
     return summary
 
 
+REFETCH_REASONS = (vs.REASON_DIGEST_MISMATCH,)
+
+
+def refetch_candidates(store: Store, documents: list[SampleDocument]) -> list[RefetchCandidate]:
+    """The candidates of ``--refetch-not-bound`` among the sampled documents, in plan order."""
+    order = {d.document_id: i for i, d in enumerate(documents)}
+    found = store.refetch_candidates(
+        list(order), vs.VERIFIER_ID, vs.VERIFIER_VERSION, REFETCH_REASONS
+    )
+    return sorted(found, key=lambda c: order[c.document_id])
+
+
+def _same(before: str, artifact: ArtifactRow | None) -> str | None:
+    if artifact is None:
+        return None  # not retrieved completely (or not served): the outcome says which
+    return "same" if artifact.source_sha256 == before else "changed"
+
+
+def refetch_line(
+    candidate: RefetchCandidate,
+    record: DocumentRecord,
+    log: dict[str, Any],
+    written: WriteResult,
+) -> dict[str, Any]:
+    """One document of ``--refetch-not-bound``: the hashes against the check that selected
+    it, the new verdict and what was written. PDF hashes only; never a signer field."""
+    pdf = next((a for a in record.artifacts if a.artifact_type == PDF), None)
+    sig = next((a for a in record.artifacts if a.artifact_type == SIG), None)
+    check = record.check
+    return log | {
+        "mode": "refetch_not_bound",
+        "previous": {
+            "content_bound": candidate.content_bound,
+            "reason": candidate.reason,
+            "verified_at": candidate.verified_at.isoformat(),
+        },
+        "pdf_hash": _same(candidate.content_sha256, pdf),
+        "sig_hash": _same(candidate.signature_sha256, sig),
+        "pdf_sha256_before": candidate.content_sha256,
+        "pdf_sha256_after": pdf.source_sha256 if pdf else None,
+        "pdf_bytes_before": candidate.content_bytes_len,
+        "sig_bytes_before": candidate.signature_bytes_len,
+        "pdf_row": written.artifacts.get(PDF),
+        "sig_row": written.artifacts.get(SIG),
+        "check": written.check,
+        "content_bound": check.content_bound if check else None,
+        "reason": check.reason if check else None,
+        "capture": f"{CAPTURE_ID}@{CAPTURE_VERSION}",
+    }
+
+
+def refetch(
+    store: Store,
+    fetcher: Fetcher,
+    settings: Settings,
+    documents: list[SampleDocument],
+    *,
+    limit: int | None,
+    log_line: Callable[[dict[str, Any]], None],
+) -> dict[str, Any]:
+    """Fetch the ``.sig`` and the PDF once more for documents whose latest check is
+    ``not_bound`` with ``message_digest_mismatch``, and record it as a new attempt.
+
+    The URIs are the ones recorded on the artifacts of that check. The rows follow
+    ``build_record`` and ``PostgresStore.write``, as in a capture: every attempt is a
+    retrieval; bytes identical to a recorded artifact reuse its row; new bytes are a new
+    row, and the current row of that document and type is kept, marked ``superseded_by`` the
+    new one (migration 013, ADR 0001); the check is inserted only for a pair this verifier
+    version has not checked, so an unchanged pair keeps its one check, never rewritten.
+    """
+    candidates = refetch_candidates(store, documents)
+    by_id = {d.document_id: d for d in documents}
+    todo = candidates if limit is None else candidates[:limit]
+    summary: dict[str, Any] = {
+        "candidates": len(candidates),
+        "attempted": 0,
+        "pdf_hash": {},
+        "sig_hash": {},
+        "content_bound": {},
+        "check": {},
+    }
+
+    def count(key: str, value: str | None) -> None:
+        label = value if value is not None else "none"
+        summary[key][label] = summary[key].get(label, 0) + 1
+
+    for c in todo:
+        record, log = capture_document(
+            by_id[c.document_id], fetcher, settings, uris=(c.signature_uri, c.content_uri)
+        )
+        written = store.write(record)
+        line = refetch_line(c, record, log, written)
+        summary["attempted"] += 1
+        for key in ("pdf_hash", "sig_hash", "content_bound", "check"):
+            count(key, line[key])
+        log_line(line)
+    return summary
+
+
 def report(store: Store, strata: list[Stratum], documents: list[SampleDocument]) -> dict[str, Any]:
     """Raw counts per stratum, Wilson intervals, stratified shares, and reasons by line."""
     outcomes = store.outcomes(
@@ -1396,6 +1601,12 @@ def build_parser(defaults: dict[str, Any]) -> argparse.ArgumentParser:
         action="store_true",
         help="check again with this verifier version, reading kept signatures by key",
     )
+    parser.add_argument(
+        "--refetch-not-bound",
+        action="store_true",
+        help="fetch the .sig and the PDF once more where the latest check is not_bound "
+        "(message_digest_mismatch); with --dry-run, list those documents only",
+    )
     parser.add_argument("--limit", type=int, default=None, help="at most this many documents now")
     parser.add_argument("--sample-size", type=int, default=10_000)
     parser.add_argument("--min-per-stratum", type=int, default=3)
@@ -1454,6 +1665,8 @@ def main(argv: list[str] | None = None, *, connect=None, session=None, store_fac
         )
     if args.limit is not None and args.limit < 0:
         parser.error("--limit must not be negative")
+    if args.refetch_not_bound and (args.report or args.recheck):
+        parser.error("--refetch-not-bound goes alone or with --dry-run")
     if args.recheck and args.keep_sig_dir is None:
         parser.error("--recheck reads the kept signatures: give --keep-sig-dir")
     try:
@@ -1473,6 +1686,8 @@ def main(argv: list[str] | None = None, *, connect=None, session=None, store_fac
         if args.dry_run
         else "report" if args.report else "recheck" if args.recheck else "run"
     )
+    if args.refetch_not_bound:
+        mode = "refetch-not-bound" + (" dry-run" if args.dry_run else "")
     print(f"target database: {shown}", file=sys.stderr)
     print(
         f"verifier {vs.VERIFIER}, {CAPTURE_ID}@{CAPTURE_VERSION}, sample {args.sample_size}, "
@@ -1502,6 +1717,34 @@ def main(argv: list[str] | None = None, *, connect=None, session=None, store_fac
             "pdf_file_size": size_summary(documents),
         }
         connection.commit()
+        if args.refetch_not_bound and args.dry_run:
+            found = refetch_candidates(store, documents)
+            connection.commit()
+            by_id = {d.document_id: d for d in documents}
+            listed = found if args.limit is None else found[: args.limit]
+            plan_out = {
+                "mode": "refetch-not-bound",
+                "verifier": vs.VERIFIER,
+                "reasons": list(REFETCH_REASONS),
+                "candidates": len(found),
+                "listed": [
+                    {
+                        "eo_number": by_id[c.document_id].eo_number,
+                        "block": by_id[c.document_id].block,
+                        "year": by_id[c.document_id].year,
+                        "content_bound": c.content_bound,
+                        "reason": c.reason,
+                        "verified_at": c.verified_at.isoformat(),
+                        "pdf_sha256": c.content_sha256,
+                        "sig_uri": c.signature_uri,
+                        "pdf_uri": c.content_uri,
+                    }
+                    for c in listed
+                ],
+            }
+            text = json.dumps(plan_out, ensure_ascii=False, indent=2)
+            sys.stdout.buffer.write((text + "\n").encode("utf-8"))
+            return 0
         if args.dry_run:
             head = [asdict(d) for d in documents[: args.limit if args.limit is not None else 20]]
             text = json.dumps({"design": design, "first": head}, ensure_ascii=False, indent=2)
@@ -1539,7 +1782,7 @@ def main(argv: list[str] | None = None, *, connect=None, session=None, store_fac
                 sink.flush()
             print(text, file=sys.stderr)
 
-        action = recheck if args.recheck else run
+        action = refetch if args.refetch_not_bound else recheck if args.recheck else run
         try:
             summary = action(
                 store, fetcher, settings, documents, limit=args.limit, log_line=log_line

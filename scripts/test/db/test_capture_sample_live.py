@@ -11,8 +11,10 @@ synthetic fixtures served by the fake session of scripts/test/tools/test_capture
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -354,3 +356,63 @@ def test_recheck_writes_a_check_by_a_newer_version_from_the_kept_signature(
         d=doc_id,
     ).all()
     assert [tuple(v) for v in versions] == [("0.1.1", "content_bound"), ("0.1.2", "content_bound")]
+
+
+def test_refetch_not_bound_reuses_identical_bytes_and_supersedes_new_ones(conn, monkeypatch):
+    t = _offline()
+    start = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    tick = itertools.count()
+    monkeypatch.setattr(t.cs, "utc_now", lambda: start + timedelta(seconds=next(tick)))
+    same, changed, bound = _document_ids(conn, 3)
+    eos = {same: t.EO_2012, changed: t.EO_OTHER, bound: "5000202407080006"}
+    first = {same: t.TAMPERED, changed: t.TAMPERED, bound: t.PDF_BYTES}
+    store = _store(conn)
+    for doc, eo in eos.items():
+        sig_uri, pdf_uri = t.uris(eo)
+        script = {sig_uri: [t.Response(data=t.SIG_BYTES)], pdf_uri: [t.Response(data=first[doc])]}
+        store.write(_record(conn, eo, script, document_id=doc))
+    documents = [t.cs.SampleDocument(d, eo, eo[:4], int(eo[4:8]), 1) for d, eo in eos.items()]
+    found = t.cs.refetch_candidates(store, documents)
+    assert sorted(c.document_id for c in found) == sorted([same, changed])  # not the bound one
+    clock = t.Clock()
+    script = {}
+    for doc, pdf in ((same, t.TAMPERED), (changed, t.PDF_BYTES)):
+        sig_uri, pdf_uri = t.uris(eos[doc])
+        script[sig_uri] = [t.Response(data=t.SIG_BYTES)]
+        script[pdf_uri] = [t.Response(data=pdf)]
+    fetcher = t.make_fetcher(clock, t.Session(clock, script))
+    lines = []
+    summary = t.cs.refetch(
+        store, fetcher, t.cs.Settings(base_url=t.BASE), documents, limit=None, log_line=lines.append
+    )
+    _immediate(conn)
+    assert summary["attempted"] == 2
+    by_eo = {line["eo_number"]: line for line in lines}
+    assert [by_eo[t.EO_2012][k] for k in ("pdf_hash", "sig_hash", "pdf_row", "check")] == [
+        "same", "same", "reused", "existing"
+    ]  # fmt: skip
+    assert [by_eo[t.EO_OTHER][k] for k in ("pdf_hash", "sig_hash", "pdf_row", "check")] == [
+        "changed", "same", "new", "new"
+    ]  # fmt: skip
+    assert tuple(_counts(conn, same)) == (2, 4, 1)  # two more retrievals, nothing else
+    assert tuple(_counts(conn, changed)) == (3, 4, 2)  # a new PDF row and its check
+    pdfs = _sql(
+        conn,
+        "SELECT source_sha256, superseded_by IS NULL FROM source_artifacts"
+        " WHERE document_id = CAST(:d AS uuid) AND artifact_type = 'pdf_as_published'"
+        " ORDER BY retrieved_at",
+        d=changed,
+    ).all()
+    assert [tuple(r) for r in pdfs] == [
+        (by_eo[t.EO_OTHER]["pdf_sha256_before"], False),  # the first bytes, kept
+        (by_eo[t.EO_OTHER]["pdf_sha256_after"], True),
+    ]
+    bounds = _sql(
+        conn,
+        "SELECT c.content_bound FROM signature_checks c JOIN source_artifacts p"
+        " ON p.id = c.content_artifact_id WHERE p.document_id = CAST(:d AS uuid)"
+        " ORDER BY c.verified_at",
+        d=changed,
+    ).scalars()
+    assert list(bounds) == ["not_bound", "content_bound"]
+    assert t.cs.refetch_candidates(store, documents) == []  # fetched once
