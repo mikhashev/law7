@@ -326,32 +326,6 @@ export async function getAmendmentApplication(
 }
 
 /**
- * Search articles by text content
- */
-export async function searchArticles(
-  codeId: string,
-  searchText: string,
-  limit: number = 10
-): Promise<CodeArticleVersion[]> {
-  const text = `
-    SELECT
-      cav.*,
-      ts_rank(
-        to_tsvector('russian', cav.article_text || ' ' || COALESCE(cav.article_title, '')),
-        plainto_tsquery('russian', $2)
-      ) as rank
-    FROM code_article_versions cav
-    WHERE cav.code_id = $1
-    AND to_tsvector('russian', cav.article_text || ' ' || COALESCE(cav.article_title, ''))
-      @@ plainto_tsquery('russian', $2)
-    ORDER BY rank DESC
-    LIMIT $3
-  `;
-
-  return query<CodeArticleVersion>(text, [codeId, searchText, limit]);
-}
-
-/**
  * Get article by ID
  */
 export async function getArticleById(id: string): Promise<CodeArticleVersion | null> {
