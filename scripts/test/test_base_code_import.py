@@ -10,6 +10,13 @@ module = import_module("scripts.import.import_base_code")
 BaseCodeImporter = module.BaseCodeImporter
 
 
+@pytest.fixture(autouse=True)
+def no_refused_codes(monkeypatch):
+    # These tests use codes that migrations 005-012 corrected; the import refuses those
+    # (issue #182), which has its own tests in test_base_code_corrected_codes.py.
+    monkeypatch.setattr(module, "CORRECTED_CODE_IDS", frozenset())
+
+
 @pytest.mark.parametrize(
     "code,part,act_number,act_date",
     [

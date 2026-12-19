@@ -87,6 +87,13 @@ def no_real_database(monkeypatch):
     monkeypatch.setattr(db, "engine", Mock(connect=Mock(side_effect=AssertionError("real DB"))))
 
 
+@pytest.fixture(autouse=True)
+def no_refused_codes(monkeypatch):
+    # These tests use codes that migrations 005-012 corrected; the import refuses those
+    # (issue #182), which has its own tests in test_base_code_corrected_codes.py.
+    monkeypatch.setattr(module, "CORRECTED_CODE_IDS", frozenset())
+
+
 @pytest.fixture
 def seeded(monkeypatch):
     """Three stored articles of CODE_ID, saved through the method under test."""
@@ -303,6 +310,6 @@ class _FakeImporter:
 )
 def test_main_exit_status_follows_the_import_results(monkeypatch, argv, statuses, exit_code):
     monkeypatch.setattr(module.sys, "argv", ["import_base_code.py", *argv])
-    monkeypatch.setattr(module, "BaseCodeImporter", lambda: _FakeImporter(statuses))
+    monkeypatch.setattr(module, "BaseCodeImporter", lambda **_: _FakeImporter(statuses))
 
     assert module.main() == exit_code
