@@ -134,7 +134,6 @@ that owns it.
 | **"why an amendment happened"** | The subject of the initiative and the explanatory note are real, official and public — but the rule that connects an act to its draft is not written down in this repository. Until it is, the word stays here. |
 | **effect of a written clarification** | Whether a written explanation changes liability, and with what force. Practitioners rely on them; no citation to that effect is written down here. |
 | **`PoC`** | Used as a unit of scope in decisions ("this repository is a PoC"), with no acceptance criterion written anywhere — so it currently means whatever the speaker does. A candidate criterion exists in the working plan (a checkout on a date for one codex, with a verifiable chain to the source); until the project owner confirms it, the word stays here. |
-| **`version_key`**, **`version_key_source`**, **`supersession`** | The version of a text the source actually served (which may differ from the date requested), where that key was read from, and whether a newer legal version of the text exists. Named as manifest record fields in issue #105 and used by the `official_pit` profile of the [source adapter contract](adr/0002-source-adapter-contract-v0.md), which leaves their definitions open: they belong to the manifest ADR, which does not exist yet. `supersession` is not `superseded_by` of a source artifact, which records that the source replaced the bytes behind a URI. |
 
 ## 5. How this file is checked
 
