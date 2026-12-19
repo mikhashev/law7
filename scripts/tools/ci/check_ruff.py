@@ -139,13 +139,15 @@ def main() -> int:
         return 1
 
     if args.json_report is not None:
-        json_report = args.json_report
+        count = count_findings(args.json_report)
     else:
-        tmp_dir = Path(tempfile.mkdtemp(prefix="law7-ruff-"))
-        json_report = tmp_dir / "ruff-report.json"
-        run_ruff(json_report)
+        # The report is read once, here; the directory goes with it so a
+        # local run leaves nothing behind in the temp folder.
+        with tempfile.TemporaryDirectory(prefix="law7-ruff-") as tmp_dir:
+            json_report = Path(tmp_dir) / "ruff-report.json"
+            run_ruff(json_report)
+            count = count_findings(json_report)
 
-    count = count_findings(json_report)
     running_version = args.override_version or get_ruff_version()
     section = allow.sections.get("ruff")
 

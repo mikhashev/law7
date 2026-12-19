@@ -41,6 +41,7 @@ A contributor whose pull request changes something a user can see adds a line un
 
 - The rule *Official sources only* covers every country and says what a test may cite (AGENTS.md, CONTRIBUTING.md, the country proposal template); the commit hook and the CI Hygiene job refuse an added line that names a commercial source host listed in `scripts/tools/git-hooks/config.toml` ([#176](https://github.com/mikhashev/law7/issues/176)).
 - The glossary checker (`scripts/tools/check_glossary.py`, run by the CI Hygiene job) enforces the rule *one row per word*: a term with rows in two places of `docs/GLOSSARY.md`, in two sections or twice in one, fails the check ([#204](https://github.com/mikhashev/law7/pull/204)).
+- The four CI gate scripts (`scripts/tools/ci/check_tsc.py`, `check_vitest.py`, `check_ruff.py`, `check_pytest.py`) remove the temporary directory they run their tool into once its report is read; before, every local run left a `law7-<tool>-*` directory in the system temp folder. A report passed with `--tsc-log`, `--json-report` or `--junit-xml` is left in place ([#PR](https://github.com/mikhashev/law7/pull/PR)).
 
 ## [0.1.2] - 2026-12-17
 

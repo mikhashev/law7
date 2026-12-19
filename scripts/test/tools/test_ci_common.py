@@ -32,10 +32,13 @@ Covers:
 - the two-sided gates: a stale allowlist entry (pytest/vitest) and a ruff
   count below the baseline each exit 1, because an unused allowance is a
   pre-issued permission for the next failure
+- each gate removing the temporary directory it ran its tool into once the
+  report is parsed, while a report passed on the command line stays
 """
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -1194,3 +1197,103 @@ def test_headerless_generate_does_not_add_leading_blank_line(tmp_path: Path, mon
     )
     assert code == 0
     assert path.read_text(encoding="utf-8").startswith("[ruff]\n")
+
+
+# ---------------------------------------------------------------------------
+# the temporary report directory is removed once the report is parsed
+# ---------------------------------------------------------------------------
+#
+# Each gate used to create its report directory with tempfile.mkdtemp and
+# never delete it, so every local run left a law7-<gate>-* directory in the
+# temp folder. The report a caller passes explicitly is theirs and must stay.
+
+_GATES = [
+    # module, runner, report flag, temp prefix, allowlist lines, version, empty report
+    (
+        check_pytest,
+        "run_pytest",
+        "--junit-xml",
+        "law7-pytest-",
+        ["[pytest]", "version=8.4.2"],
+        "8.4.2",
+        '<testsuites><testsuite name="pytest"></testsuite></testsuites>',
+    ),
+    (
+        check_vitest,
+        "run_vitest",
+        "--json-report",
+        "law7-vitest-",
+        ["[vitest]", "version=2.1.9"],
+        "2.1.9",
+        '{"testResults": []}',
+    ),
+    (
+        check_ruff,
+        "run_ruff",
+        "--json-report",
+        "law7-ruff-",
+        ["[ruff]", "version=0.8.6", "baseline=0"],
+        "0.8.6",
+        "[]",
+    ),
+    (
+        check_tsc,
+        "run_tsc",
+        "--tsc-log",
+        "law7-tsc-",
+        ["[tsc-files]", "version=5.9.3", "baseline=0"],
+        "5.9.3",
+        "",
+    ),
+]
+_GATE_IDS = ["pytest", "vitest", "ruff", "tsc"]
+
+
+@pytest.mark.parametrize(
+    "module,runner,flag,prefix,allow_lines,version,report_text", _GATES, ids=_GATE_IDS
+)
+def test_gate_removes_its_temporary_report_directory(
+    tmp_path: Path, monkeypatch, module, runner, flag, prefix, allow_lines, version, report_text
+):
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(module, "ALLOWLIST_PATH", _write(tmp_path / "known.txt", *allow_lines))
+
+    written = []
+
+    def fake_run(report: Path) -> None:
+        report.write_text(report_text, encoding="utf-8")
+        written.append(report)
+
+    monkeypatch.setattr(module, runner, fake_run)
+
+    assert _run(module, "--override-version", version) == 0
+
+    # The stub really ran inside a law7-<gate>-* directory under temp_root ...
+    assert len(written) == 1
+    assert written[0].parent.parent == temp_root
+    assert written[0].parent.name.startswith(prefix)
+    # ... and that directory is gone once the gate has read the report.
+    assert list(temp_root.glob(prefix + "*")) == []
+
+
+@pytest.mark.parametrize(
+    "module,runner,flag,prefix,allow_lines,version,report_text", _GATES, ids=_GATE_IDS
+)
+def test_gate_keeps_a_report_passed_on_the_command_line(
+    tmp_path: Path, monkeypatch, module, runner, flag, prefix, allow_lines, version, report_text
+):
+    monkeypatch.setattr(module, "ALLOWLIST_PATH", _write(tmp_path / "known.txt", *allow_lines))
+
+    def must_not_run(report: Path) -> None:
+        raise AssertionError("the gate ran the tool although a report was given")
+
+    monkeypatch.setattr(module, runner, must_not_run)
+    report = tmp_path / "given-report"
+    report.write_text(report_text, encoding="utf-8")
+
+    assert _run(module, flag, str(report), "--override-version", version) == 0
+
+    assert report.is_file()
+    assert report.read_text(encoding="utf-8") == report_text
