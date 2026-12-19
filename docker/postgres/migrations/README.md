@@ -81,6 +81,8 @@ The file names stay as they are, because `docs/BACKUP_RESTORE.md`, `docs/SCOPE.m
 5. [015_drop_commercial_article_numbers.sql](015_drop_commercial_article_numbers.sql), which removes the table and columns of numbers taken from a commercial copy that the backup carries. It needs no other migration.
 6. Optional: `005` to `012`, in number order. They overwrite the unmodified 2026-02-11 rows of `code_article_versions`, so apply them to a separate restored database if you need the baseline figures of `docs/SCOPE.md`.
 
+   A base re-import (`scripts/import/import_base_code.py`) deletes every row of a code, which would undo these corrections, so it refuses the 11 code ids they touch until the parser is shown to reproduce them ([DATA_PIPELINE.md](../../../docs/DATA_PIPELINE.md), *Codes corrected by migrations*; issue #182).
+
 This is the order of [BACKUP_RESTORE.md, *Post-Restore Migrations*](../../../docs/BACKUP_RESTORE.md#post-restore-migrations) and of [SCOPE.md §3](../../../docs/SCOPE.md#3-how-to-re-measure). Do not apply the `001_` and `002_` files or `003_add_download_urls_column.sql` to a restored backup.
 
 ### What the restored backup contains

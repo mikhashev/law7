@@ -1259,6 +1259,67 @@ CODE_ARTICLE_VERSIONS_VARCHAR_LIMITS = {
 # How many problems an InvalidArticleBatch message lists before it only counts the rest.
 _MAX_LISTED_PROBLEMS = 10
 
+# Code ids whose rows of code_article_versions migrations 005 to 012
+# (docker/postgres/migrations/) corrected in place: article numbers, article boundaries
+# and repeal flags. 005 and 009: KoAP_RF; 006: TK_RF; 007: GK_RF; 008: GK_RF and TK_RF;
+# 010: NK_RF_2 and GK_RF_4; 011: GRK_RF, UPK_RF and VZK_RF; 012: ZK_RF, ZhK_RF and LK_RF.
+# A base import deletes every row of a code_id and inserts what the parser produces, which
+# would undo those corrections, and the migrations' guards (MD5 of the stored text, row
+# ids) would then never match again. Until a re-import into a scratch copy shows that the
+# parser reproduces them, the import refuses these code ids (issue #182, point 2). Parts
+# of a multi-part code are listed by their own code_id: --code GK_RF refuses the parts
+# GK_RF and GK_RF_4 and still imports GK_RF_2 and GK_RF_3.
+CORRECTED_CODE_IDS = frozenset(
+    {
+        "KoAP_RF",
+        "TK_RF",
+        "GK_RF",
+        "GK_RF_4",
+        "NK_RF_2",
+        "GRK_RF",
+        "UPK_RF",
+        "VZK_RF",
+        "ZK_RF",
+        "ZhK_RF",
+        "LK_RF",
+    }
+)
+
+# The working database. --allow-corrected-code never applies to it.
+WORKING_DB_NAME = "law7"
+
+
+class CorrectedCodeRefused(RuntimeError):
+    """An import of a code in CORRECTED_CODE_IDS was refused; nothing was deleted or written."""
+
+
+def corrected_code_refusal(code_id: str, allow_corrected_code: bool, db_name: str) -> Optional[str]:
+    """
+    Why importing code_id into db_name is refused, or None when it may go ahead.
+
+    A code_id in CORRECTED_CODE_IDS is refused unless allow_corrected_code is set and
+    db_name is not the working database (compared without case or surrounding spaces).
+    """
+    if code_id not in CORRECTED_CODE_IDS:
+        return None
+    if allow_corrected_code and db_name.strip().casefold() != WORKING_DB_NAME:
+        return None
+    reason = (
+        f"{code_id} not imported: migrations 005 to 012 corrected its stored articles in "
+        f"place, and a base import deletes every row of the code, which would undo those "
+        f"corrections. Read docker/postgres/migrations/README.md and issue #182. Nothing "
+        f"was deleted or written."
+    )
+    if allow_corrected_code:
+        return (
+            f"{reason} --allow-corrected-code does not apply to the working database "
+            f"'{db_name}'; set DB_NAME to a scratch copy."
+        )
+    return (
+        f"{reason} To measure the parser, import into a scratch copy (DB_NAME) with "
+        f"--allow-corrected-code."
+    )
+
 
 class InvalidArticleBatch(ValueError):
     """A batch of articles that cannot be stored as it is; nothing was written."""
@@ -1356,14 +1417,17 @@ class BaseCodeImporter:
     - pravo.gov.ru: Official publication (when available)
     """
 
-    def __init__(self, timeout: Optional[int] = None):
+    def __init__(self, timeout: Optional[int] = None, allow_corrected_code: bool = False):
         """
         Initialize the importer.
 
         Args:
             timeout: Request timeout in seconds (uses config.import_request_timeout if not specified)
+            allow_corrected_code: Import the codes of CORRECTED_CODE_IDS too, into any
+                database but the working one (corrected_code_refusal)
         """
         self.timeout = timeout if timeout is not None else config.import_request_timeout
+        self.allow_corrected_code = allow_corrected_code
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -2055,6 +2119,18 @@ class BaseCodeImporter:
         Returns:
             Result dictionary
         """
+        # Refused before any request or database access (issue #182).
+        refusal = corrected_code_refusal(code_id, self.allow_corrected_code, config.db_name)
+        if refusal:
+            logger.error(f"[{code_id}] {refusal}")
+            return {
+                "code_id": code_id,
+                "status": "refused",
+                "articles_found": 0,
+                "articles_saved": 0,
+                "error": refusal,
+            }
+
         # Handle Constitution specially
         if metadata.get("is_constitution"):
             return self._import_constitution(code_id, metadata, source)
@@ -2721,9 +2797,14 @@ class BaseCodeImporter:
             Number of unique article numbers stored for the code
 
         Raises:
+            CorrectedCodeRefused: code_id is refused (corrected_code_refusal); the
+                database was not opened.
             InvalidArticleBatch: a row failed the checks; nothing was written.
             Exception: the database refused the batch; the transaction was rolled back.
         """
+        refusal = corrected_code_refusal(code_id, self.allow_corrected_code, config.db_name)
+        if refusal:
+            raise CorrectedCodeRefused(refusal)
         rows = _prepare_base_article_rows(code_id, articles, metadata)
         expected = len({row["article_number"] for row in rows})
 
@@ -2824,6 +2905,14 @@ def main() -> int:
     )
     parser.add_argument("--list", action="store_true", help="List available codes")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
+    parser.add_argument(
+        "--allow-corrected-code",
+        action="store_true",
+        help=(
+            "Also import the codes that migrations 005-012 corrected (refused by default, "
+            "issue #182); only into a scratch copy named by DB_NAME, never the database 'law7'"
+        ),
+    )
 
     args = parser.parse_args()
 
@@ -2862,7 +2951,7 @@ def main() -> int:
         return 0
 
     # Import codes
-    with BaseCodeImporter() as importer:
+    with BaseCodeImporter(allow_corrected_code=args.allow_corrected_code) as importer:
         if args.code:
             result = importer.import_code(args.code, args.source)
             print(f"\n{'='*60}")

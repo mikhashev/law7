@@ -49,6 +49,13 @@ def offline(monkeypatch):
     monkeypatch.setattr(requests, "get", _refuse)
 
 
+@pytest.fixture(autouse=True)
+def no_refused_codes(monkeypatch):
+    # These tests use codes that migrations 005-012 corrected; the import refuses those
+    # (issue #182), which has its own tests in test_base_code_corrected_codes.py.
+    monkeypatch.setattr(module, "CORRECTED_CODE_IDS", frozenset())
+
+
 def _parse(parser, body_html, code="TK_RF"):
     container = PARSERS[parser]
     html = body_html if container is None else f'<div class="{container}">{body_html}</div>'
