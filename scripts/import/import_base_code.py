@@ -1902,18 +1902,20 @@ class BaseCodeImporter:
                 result = self._import_single_code(part_code_id, part_metadata, source)
                 all_results.append(result)
 
-            # Return summary: the code imported only if every part did
+            # Return summary: the code imported only if it has parts and every part did
             successful = sum(1 for r in all_results if r["status"] == "success")
             total_articles = sum(r.get("articles_saved", 0) for r in all_results)
             summary = {
                 "code_id": code_id,
-                "status": "success" if successful == len(all_results) else "error",
+                "status": "success" if all_results and successful == len(all_results) else "error",
                 "parts_total": len(all_results),
                 "parts_successful": successful,
                 "total_articles_saved": total_articles,
                 "results": all_results,
             }
-            if summary["status"] != "success":
+            if not all_results:
+                summary["error"] = f"{code_id} is a multi-part code with no parts to import"
+            elif summary["status"] != "success":
                 failed = [r["code_id"] for r in all_results if r["status"] != "success"]
                 summary["error"] = (
                     f"{len(failed)} of {len(all_results)} parts not imported: {', '.join(failed)}"

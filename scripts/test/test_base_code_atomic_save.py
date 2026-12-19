@@ -234,6 +234,41 @@ def test_multi_part_code_fails_when_one_part_fails():
     assert "GK_RF_3" in result["error"]
 
 
+def _multi_part_code(monkeypatch, parts):
+    # A substituted CODE_METADATA entry: the real one has no empty or one-part multi-part code
+    # (issue #182).
+    entry = {"name": "Тестовый кодекс", "multi_part": True, "parts": parts}
+    monkeypatch.setitem(module.CODE_METADATA, "TEST_MULTI", entry)
+
+
+def test_multi_part_code_with_no_parts_is_an_error(monkeypatch):
+    _multi_part_code(monkeypatch, [])
+    importer = _importer_with_parsed_articles(PARSED)
+    importer.save_base_articles = Mock(return_value=3)
+    with importer:
+        result = importer.import_code("TEST_MULTI", source="pravo")
+
+    assert result["status"] == "error"
+    assert result["parts_total"] == 0
+    assert "no parts" in result["error"]
+    importer.save_base_articles.assert_not_called()
+
+
+@pytest.mark.parametrize("saved,status", [(3, "success"), (0, "error")])
+def test_multi_part_code_with_one_part_follows_that_part(monkeypatch, saved, status):
+    _multi_part_code(monkeypatch, [dict(module.CODE_METADATA["GK_RF"]["parts"][0])])
+    importer = _importer_with_parsed_articles(PARSED)
+    importer.save_base_articles = Mock(return_value=saved)
+    with importer:
+        result = importer.import_code("TEST_MULTI", source="pravo")
+
+    assert (result["status"], result["parts_total"], result["parts_successful"]) == (
+        status,
+        1,
+        1 if status == "success" else 0,
+    )
+
+
 class _FakeImporter:
     def __init__(self, statuses):
         self.statuses = statuses
