@@ -1,7 +1,8 @@
 """Keep the answers in four KoAP provisions addressable by their official numbers.
 
-Headings and part 1 penalty excerpts from the code as amended through 2024-06-22,
-pp. 165–170: https://www.mos.ru/upload/documents/files/1661/ot30_12_2001N195-FZKodeksRFobadminpravonarysheniyah.pdf
+For the headings and part 1 penalties see the KoAP_RF entries in
+scripts/import/verified_article_numbers.json, retrieved 2026-12-18.
+141-ФЗ, art. 1, points 4–6 introduced 8.2.1–8.2.3 and 135-ФЗ, point 2 introduced 8.5.2.
 The small HTML fixture represents the superscript used for an inserted article.
 """
 

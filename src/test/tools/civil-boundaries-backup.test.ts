@@ -5,8 +5,14 @@ import { closePool, getPool } from '../../db/postgres.js';
 import { executeGetArticleVersion, GetArticleVersionInputSchema } from '../../tools/get-article-version.js';
 
 // Restore the February 2026 public backup and apply migration 007 before running.
-// Compare articles 451–453 in the 8 August 2024 Civil Code, part I, pp. 239–241:
-// https://mizo.kho.gov.ru/wp-content/uploads/2024/09/grazhdanskij-kodeks-rossijskoj-federaczii-chast-pervaya.pdf#page=239
+// Collection of Legislation of the Russian Federation, retrieved 2026-12-18.
+// 51-ФЗ of 30.11.1994, arts. 451–453, supplies the headings and original paragraph boundaries.
+// https://www.szrf.ru/api/issues/document?volid=1001994032000&nd=4570
+// 42-ФЗ of 08.03.2015, art. 1, points 89 and 90 remove «делового оборота» from 451(2)(4)
+// and 452(1) respectively. Point 91 amends 453(2) and adds a paragraph to 453(4).
+// https://www.szrf.ru/api/issues/document?volid=1002015010000&nd=23
+// 347-ФЗ of 24.07.2023, art. 1 replaces 453(3), including the rule for a judicial change.
+// https://www.szrf.ru/api/issues/document?volid=1002023031030&nd=16
 describe.runIf(process.env.LAW7_TEST_PUBLIC_BACKUP === '1')('Civil Code contract provisions in the public backup', () => {
   afterAll(closePool);
 
@@ -29,12 +35,14 @@ describe.runIf(process.env.LAW7_TEST_PUBLIC_BACKUP === '1')('Civil Code contract
     const body = await readArticle('451', [1, 2, 3, 4]);
     expect(body).toContain('из обычаев или существа договора не вытекает, что риск изменения обстоятельств несет заинтересованная сторона');
     expect(body).toContain('когда расторжение договора противоречит общественным интересам либо повлечет для сторон ущерб, значительно превышающий затраты');
+    expect(body).toMatch(/для исполнения договора на измененных судом условиях\.$/u);
     expect(body.match(/вправе рассчитывать при заключении договора/gu)).toHaveLength(1);
   });
 
   it('452: which form must the parties use and how long must they wait when no response period is set?', async () => {
     const body = await readArticle('452', [1, 2]);
     expect(body).toContain('в той же форме, что и договор, если из закона, иных правовых актов, договора или обычаев не вытекает иное');
+    expect(body).toMatch(/^1\. Соглашение об изменении или о расторжении договора/u);
     expect(body).toContain('только после получения отказа другой стороны');
     expect(body).toContain('либо неполучения ответа в срок, указанный в предложении или установленный законом либо договором, а при его отсутствии - в тридцатидневный срок');
   });
@@ -44,6 +52,7 @@ describe.runIf(process.env.LAW7_TEST_PUBLIC_BACKUP === '1')('Civil Code contract
     expect(body).toContain('обязательства сторон прекращаются, если иное не предусмотрено законом, договором или не вытекает из существа обязательства');
     expect(body).toContain('с момента вступления в законную силу решения суда об изменении или о расторжении договора, если этим решением не предусмотрена дата');
     expect(body).toContain('если иное не установлено законом или соглашением сторон');
+    expect(body).toContain('применяются правила об обязательствах вследствие неосновательного обогащения (глава 60)');
     expect(body).toContain('существенное нарушение договора одной из сторон, другая сторона вправе требовать возмещения убытков');
   });
 

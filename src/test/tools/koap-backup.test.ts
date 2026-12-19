@@ -1,8 +1,8 @@
 /**
  * Read-only integration test for the public 2026-02-11 backup after migration 005.
  * Point the usual DB_* settings at the restored backup and set LAW7_TEST_PUBLIC_BACKUP=1.
- * Compare part 1 of each provision in the 2024-06-22 KoAP text, pp. 165–170:
- * https://www.mos.ru/upload/documents/files/1661/ot30_12_2001N195-FZKodeksRFobadminpravonarysheniyah.pdf#page=165
+ * The KoAP_RF entries in scripts/import/verified_article_numbers.json cite the publications
+ * retrieved 2026-12-18 for 8.2.1–8.2.3 (141-ФЗ, art. 1, points 4–6) and 8.5.2 (135-ФЗ, point 2).
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePool } from '../../db/postgres.js';
