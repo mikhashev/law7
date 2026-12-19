@@ -37,6 +37,7 @@ Covers:
 """
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -1297,3 +1298,35 @@ def test_gate_keeps_a_report_passed_on_the_command_line(
 
     assert report.is_file()
     assert report.read_text(encoding="utf-8") == report_text
+
+
+@pytest.mark.parametrize(
+    "module,runner,flag,prefix,allow_lines,version,report_text", _GATES, ids=_GATE_IDS
+)
+def test_gate_survives_a_report_it_cannot_delete(
+    tmp_path: Path, monkeypatch, module, runner, flag, prefix, allow_lines, version, report_text
+):
+    """On Windows a report still held open (a scanner, a child not yet closed) cannot
+    be deleted; the cleanup error must not replace the gate's verdict."""
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(module, "ALLOWLIST_PATH", _write(tmp_path / "known.txt", *allow_lines))
+    written = []
+
+    def fake_run(report: Path) -> None:
+        report.write_text(report_text, encoding="utf-8")
+        written.append(report.name)
+
+    monkeypatch.setattr(module, runner, fake_run)
+    real_unlink = os.unlink
+
+    def held_open(path, *args, **kwargs):
+        if os.path.basename(os.fspath(path)) in written:
+            raise PermissionError(13, "The process cannot access the file", os.fspath(path))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", held_open)
+
+    assert _run(module, "--override-version", version) == 0
+    assert len(written) == 1

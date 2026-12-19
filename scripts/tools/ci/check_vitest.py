@@ -169,8 +169,9 @@ def main() -> int:
         failures = parse_failures(args.json_report)
     else:
         # The report is read once, here; the directory goes with it so a
-        # local run leaves nothing behind in the temp folder.
-        with tempfile.TemporaryDirectory(prefix="law7-vitest-") as tmp_dir:
+        # local run leaves nothing behind in the temp folder. A file still held
+        # open (a scanner on Windows) must not turn a passing run into a crash.
+        with tempfile.TemporaryDirectory(prefix="law7-vitest-", ignore_cleanup_errors=True) as tmp_dir:
             json_report = Path(tmp_dir) / "vitest-report.json"
             run_vitest(json_report)
             failures = parse_failures(json_report)

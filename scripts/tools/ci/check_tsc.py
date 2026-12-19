@@ -164,8 +164,9 @@ def main() -> int:
         error_files = parse_errors(args.tsc_log)
     else:
         # The log is read once, here; the directory goes with it so a
-        # local run leaves nothing behind in the temp folder.
-        with tempfile.TemporaryDirectory(prefix="law7-tsc-") as tmp_dir:
+        # local run leaves nothing behind in the temp folder. A file still held
+        # open (a scanner on Windows) must not turn a passing run into a crash.
+        with tempfile.TemporaryDirectory(prefix="law7-tsc-", ignore_cleanup_errors=True) as tmp_dir:
             log_path = Path(tmp_dir) / "tsc.log"
             run_tsc(log_path)
             error_files = parse_errors(log_path)
