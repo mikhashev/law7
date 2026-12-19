@@ -416,3 +416,106 @@ def test_refetch_not_bound_reuses_identical_bytes_and_supersedes_new_ones(conn, 
     ).scalars()
     assert list(bounds) == ["not_bound", "content_bound"]
     assert t.cs.refetch_candidates(store, documents) == []  # fetched once
+
+
+# REFETCH_SQL against real tables: the offline tests run a fake store that mirrors the rule,
+# so only these catch a change of the SQL itself. Each document is checked not_bound at
+# REFETCH_START; the later runs are source_retrievals rows written with the module's own
+# INSERT_RETRIEVAL_SQL at explicit times, each run fetching the .sig and then the PDF.
+REFETCH_START = datetime(2026, 12, 19, tzinfo=timezone.utc)
+
+
+def _not_bound(conn, monkeypatch, n):
+    """``n`` documents whose only check (verifier 0.1.1) is not_bound, message_digest_mismatch,
+    made within a minute of REFETCH_START; return the store and the sampled documents."""
+    t = _offline()
+    tick = itertools.count()
+    monkeypatch.setattr(t.cs, "utc_now", lambda: REFETCH_START + timedelta(seconds=next(tick)))
+    store = _store(conn)
+    documents = []
+    for doc, eo in zip(_document_ids(conn, n), (t.EO_2012, t.EO_OTHER), strict=False):
+        sig_uri, pdf_uri = t.uris(eo)
+        script = {sig_uri: [t.Response(data=t.SIG_BYTES)], pdf_uri: [t.Response(data=t.TAMPERED)]}
+        store.write(_record(conn, eo, script, document_id=doc))
+        documents.append(t.cs.SampleDocument(doc, eo, eo[:4], int(eo[4:8]), 1))
+    _immediate(conn)
+    assert len(documents) == n
+    return store, documents
+
+
+def _try(conn, doc, artifact_type, at, *, complete):
+    """One retrieval of ``doc`` at ``at``: complete (the artifact row already there) or a
+    truncated 200 with no artifact."""
+    uri, artifact_id = _sql(
+        conn,
+        "SELECT source_uri, id::text FROM source_artifacts WHERE document_id = CAST(:d AS uuid)"
+        " AND artifact_type = :t AND superseded_by IS NULL",
+        d=doc,
+        t=artifact_type,
+    ).one()
+    _sql(
+        conn,
+        _offline().cs.INSERT_RETRIEVAL_SQL,
+        u=uri,
+        t=artifact_type,
+        d=doc,
+        at=at,
+        st=200,
+        err=None if complete else "truncated: received 10 of 9482 bytes",
+        aid=artifact_id if complete else None,
+    )
+
+
+def _run(hour, minute=0):
+    return REFETCH_START + timedelta(hours=hour, minutes=minute)
+
+
+def _selected(store, documents):
+    return [c.document_id for c in _offline().cs.refetch_candidates(store, documents)]
+
+
+def test_refetch_sql_selects_a_pair_split_across_two_runs_until_one_run_gets_both(
+    conn, monkeypatch
+):
+    cs = _offline().cs
+    store, documents = _not_bound(conn, monkeypatch, 1)
+    [doc] = [d.document_id for d in documents]
+    assert _selected(store, documents) == [doc]  # nothing fetched after the check
+    _try(conn, doc, cs.SIG, _run(1), complete=True)
+    _try(conn, doc, cs.PDF, _run(1, 1), complete=False)
+    assert _selected(store, documents) == [doc]
+    _try(conn, doc, cs.SIG, _run(2), complete=False)
+    _try(conn, doc, cs.PDF, _run(2, 1), complete=True)
+    assert _selected(store, documents) == [doc]  # a complete .sig and PDF, never in one run
+    _try(conn, doc, cs.SIG, _run(3), complete=True)
+    _try(conn, doc, cs.PDF, _run(3, 1), complete=True)
+    assert _selected(store, documents) == []
+
+
+def test_refetch_sql_settles_on_a_retry_inside_a_complete_run_and_reopens_on_a_later_failure(
+    conn, monkeypatch
+):
+    cs = _offline().cs
+    store, documents = _not_bound(conn, monkeypatch, 1)
+    [doc] = [d.document_id for d in documents]
+    _try(conn, doc, cs.SIG, _run(1), complete=True)
+    _try(conn, doc, cs.PDF, _run(1, 1), complete=False)
+    _try(conn, doc, cs.PDF, _run(1, 2), complete=True)  # the retry of the same run
+    assert _selected(store, documents) == []
+    _try(conn, doc, cs.SIG, _run(2), complete=True)
+    _try(conn, doc, cs.PDF, _run(2, 1), complete=False)
+    assert _selected(store, documents) == [doc]
+
+
+def test_refetch_sql_counts_a_tie_of_complete_and_incomplete_as_incomplete(conn, monkeypatch):
+    cs = _offline().cs
+    store, documents = _not_bound(conn, monkeypatch, 2)
+    first, second = (d.document_id for d in documents)
+    for doc, order in ((first, (True, False)), (second, (False, True))):  # both insert orders
+        _try(conn, doc, cs.SIG, _run(1), complete=True)
+        for complete in order:
+            _try(conn, doc, cs.PDF, _run(1, 1), complete=complete)
+    assert sorted(_selected(store, documents)) == sorted([first, second])
+    for doc in (first, second):  # the neighbour: the complete PDF one minute later settles
+        _try(conn, doc, cs.PDF, _run(1, 2), complete=True)
+    assert _selected(store, documents) == []
