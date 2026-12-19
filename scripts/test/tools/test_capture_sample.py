@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import itertools
 import json
 import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -143,7 +146,9 @@ def ok(eo: str, *, pdf=None, sig=None) -> dict:
 
 class Store:
     """In memory, with the 013/014 checks of validate_record and the reuse rules of the
-    real one."""
+    real one: an artifact is unique on (URI, type, sha256), new bytes supersede the current
+    row of that document and type, and a check is unique on (content row, signature row,
+    verifier version)."""
 
     def __init__(self, strata=(), documents=(), *, schema=True, name="law7_104_scratch"):
         self._strata = list(strata)
@@ -153,6 +158,7 @@ class Store:
         self.artifacts: dict[tuple, object] = {}
         self.retrievals: list = []
         self.checks: list = []  # (document_id, content row, signature row, CheckRow)
+        self.superseded: dict[str, str] = {}  # artifact id -> the id of the row that replaced it
         self.writes = 0
 
     def database(self):
@@ -188,21 +194,38 @@ class Store:
         return {i for i in ids if self._has(i, verifier_id, version)}
 
     def _artifact(self, a):
-        return self.artifacts.setdefault((a.source_uri, a.artifact_type, a.source_sha256), a)
+        key = (a.source_uri, a.artifact_type, a.source_sha256)
+        if key in self.artifacts:
+            return self.artifacts[key], False
+        for old in self.artifacts.values():
+            current = old.id not in self.superseded
+            if current and (old.document_id, old.artifact_type) == (a.document_id, a.artifact_type):
+                self.superseded[old.id] = a.id
+        self.artifacts[key] = a
+        return a, True
 
     def write(self, record):
         cs.validate_record(record)
         self.writes += 1
-        stored = {id(a): self._artifact(a) for a in record.artifacts}
+        result = cs.WriteResult()
+        stored = {}
+        for a in record.artifacts:
+            stored[id(a)], inserted = self._artifact(a)
+            result.artifacts[a.artifact_type] = "new" if inserted else "reused"
         self.retrievals.extend(record.retrievals)
         c = record.check
-        if c is not None and not self._has(
-            record.document.document_id, c.verifier_id, c.verifier_version
-        ):
+        if c is not None:
+            content = stored[id(c.content_artifact)]
             sig = stored[id(c.signature_artifact)] if c.signature_artifact else None
-            self.checks.append(
-                (record.document.document_id, stored[id(c.content_artifact)], sig, c)
+            pair = (content.id, sig.id if sig else None, c.verifier_id, c.verifier_version)
+            exists = any(
+                (p.id, s.id if s else None, k.verifier_id, k.verifier_version) == pair
+                for _, p, s, k in self.checks
             )
+            if not exists:
+                self.checks.append((record.document.document_id, content, sig, c))
+            result.check = "existing" if exists else "new"
+        return result
 
     def outcomes(self, ids, verifier_id, version):
         out = {}
@@ -245,6 +268,47 @@ class Store:
             p = next(a for a in self.artifacts.values() if a.id == candidate.content_artifact_id)
             s = next(a for a in self.artifacts.values() if a.id == candidate.signature_artifact_id)
             self.checks.append((candidate.document_id, p, s, check))
+
+    def refetch_candidates(self, ids, verifier_id, version, reasons):
+        """As REFETCH_SQL: the latest check by this version, not yet fetched once more."""
+        out = []
+        for i in ids:
+            mine = [
+                (p, s, c)
+                for d, p, s, c in self.checks
+                if d == i and (c.verifier_id, c.verifier_version) == (verifier_id, version)
+            ]
+            if not mine:
+                continue
+            p, s, c = max(mine, key=lambda m: m[2].verified_at)
+            if c.content_bound != "not_bound" or c.reason not in reasons or s is None:
+                continue
+            since = min(
+                k.verified_at for _, _, k in mine
+                if k.content_bound == "not_bound" and k.reason in reasons
+            )  # fmt: skip
+
+            def last_try(artifact_type, i=i, since=since):
+                tries = [
+                    r
+                    for r in self.retrievals
+                    if (r.document_id, r.artifact_type) == (i, artifact_type)
+                    and r.attempted_at > since
+                ]  # on a tie the incomplete one is the latest, as in REFETCH_SQL
+                return max(tries, key=lambda r: (r.attempted_at, r.artifact is None), default=None)
+
+            if all(
+                (r := last_try(t)) is not None and r.artifact is not None for t in (cs.PDF, cs.SIG)
+            ):
+                continue  # settled: the latest PDF and .sig retrieval are both complete
+            out.append(
+                cs.RefetchCandidate(
+                    i, c.content_bound, c.reason, c.verified_at,
+                    p.id, p.source_uri, p.source_sha256, p.source_bytes_len,
+                    s.id, s.source_uri, s.source_sha256, s.source_bytes_len,
+                )  # fmt: skip
+            )
+        return out
 
 
 def make_fetcher(clock: Clock, session: Session, delay: float = 2.0):
@@ -954,6 +1018,272 @@ def test_recheck_refuses_a_tampered_kept_signature(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Fetched once more: --refetch-not-bound
+# ---------------------------------------------------------------------------
+
+TAMPERED = bytes(b ^ 1 if i == 50 else b for i, b in enumerate(PDF_BYTES))  # not_bound
+EO_OTHER = "5000202407080005"  # a second document in the stratum of EO_2012
+
+
+@pytest.fixture
+def ticking(monkeypatch):
+    """Wall-clock time that always moves on, so "after the check" never ties on a coarse
+    system clock."""
+    start = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    tick = itertools.count()
+    monkeypatch.setattr(cs, "utc_now", lambda: start + timedelta(seconds=next(tick)))
+
+
+def _captured(clock, bodies: dict[str, tuple[bytes, bytes]]):
+    """A store holding one capture of each document: ``bodies`` maps eo to (sig, pdf)."""
+    docs = [document(eo, i) for i, eo in enumerate(bodies, 1)]
+    sizes = Counter((d.block, d.year) for d in docs)
+    store = Store([cs.Stratum(b, y, n) for (b, y), n in sizes.items()], docs)
+    script = {}
+    for eo, (sig, pdf) in bodies.items():
+        sig_uri, pdf_uri = uris(eo)
+        script[sig_uri] = [Response(data=sig)]
+        script[pdf_uri] = [Response(data=pdf)]
+    session = Session(clock, script)
+    _, _, documents = cs.plan(store, 10, 1, "seed")
+    fetcher = make_fetcher(clock, session)
+    cs.run(store, fetcher, cs.Settings(base_url=BASE), documents, limit=None, log_line=print)
+    assert all(not answers for answers in session.script.values())
+    return store, session, fetcher, documents
+
+
+def _serve(session, eo, sig, pdf):
+    """Script the next answers for one document; a bytes value is a clean 200."""
+    sig_uri, pdf_uri = uris(eo)
+    wrap = lambda a: a if isinstance(a, (list, tuple)) else [Response(data=a)]  # noqa: E731
+    session.script[sig_uri] = list(wrap(sig))
+    session.script[pdf_uri] = list(wrap(pdf))
+
+
+def _refetch(store, fetcher, documents, settings=None, limit=None):
+    lines = []
+    summary = cs.refetch(
+        store,
+        fetcher,
+        settings or cs.Settings(base_url=BASE),
+        documents,
+        limit=limit,
+        log_line=lines.append,
+    )
+    return summary, lines
+
+
+def _pdf_rows(store, doc_id):
+    return [
+        a for a in store.artifacts.values() if a.document_id == doc_id and a.artifact_type == cs.PDF
+    ]
+
+
+def test_refetch_of_unchanged_files_adds_retrievals_only(ticking):
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    [(doc_id, _, _, first)] = store.checks
+    assert (first.content_bound, first.reason) == ("not_bound", "message_digest_mismatch")
+    artifacts, retrievals, calls = dict(store.artifacts), len(store.retrievals), len(session.calls)
+    _serve(session, EO_2012, SIG_BYTES, TAMPERED)
+    summary, [line] = _refetch(store, fetcher, documents)
+    assert len(session.calls) == calls + 2  # the .sig, then the PDF, once each
+    assert [c[1] for c in session.calls[-2:]] == list(uris(EO_2012))
+    assert store.artifacts == artifacts  # identical bytes: the same rows, no new artifact
+    assert len(store.retrievals) == retrievals + 2  # every GET is a retrieval
+    assert all(r.artifact is not None for r in store.retrievals[-2:])
+    assert [c for _, _, _, c in store.checks] == [first]  # no duplicate, not overwritten
+    assert (line["pdf_hash"], line["sig_hash"]) == ("same", "same")
+    assert (line["pdf_row"], line["sig_row"], line["check"]) == ("reused", "reused", "existing")
+    assert (line["content_bound"], line["reason"]) == ("not_bound", "message_digest_mismatch")
+    assert line["pdf_sha256_before"] == line["pdf_sha256_after"]
+    assert line["previous"]["content_bound"] == "not_bound"
+    assert summary == {
+        "candidates": 1,
+        "attempted": 1,
+        "pdf_hash": {"same": 1},
+        "sig_hash": {"same": 1},
+        "content_bound": {"not_bound": 1},
+        "check": {"existing": 1},
+    }
+    # Fetched once: the next run selects nothing and makes no request.
+    again, lines = _refetch(store, fetcher, documents)
+    assert again["candidates"] == 0 and lines == [] and len(session.calls) == calls + 2
+
+
+def test_refetch_of_a_changed_pdf_adds_an_artifact_keeps_the_old_one_and_checks_again(ticking):
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    [doc_id] = [d.document_id for d in documents]
+    [old] = _pdf_rows(store, doc_id)
+    [(_, _, old_sig, first)] = store.checks
+    _serve(session, EO_2012, SIG_BYTES, PDF_BYTES)  # the portal now serves the signed bytes
+    summary, [line] = _refetch(store, fetcher, documents)
+    rows = _pdf_rows(store, doc_id)
+    assert len(rows) == 2 and old in rows  # what was first served is kept
+    [new] = [a for a in rows if a is not old]
+    assert store.superseded == {old.id: new.id}  # the old row points at the new one
+    assert old.source_sha256 == hashlib.sha256(TAMPERED).hexdigest()
+    assert [(p, s, c.content_bound) for _, p, s, c in store.checks] == [
+        (old, old_sig, "not_bound"),
+        (new, old_sig, "content_bound"),
+    ]
+    assert store.checks[0][3] is first
+    assert (line["pdf_hash"], line["sig_hash"]) == ("changed", "same")
+    assert (line["pdf_row"], line["sig_row"], line["check"]) == ("new", "reused", "new")
+    assert (line["content_bound"], line["reason"]) == ("content_bound", None)
+    assert line["pdf_sha256_after"] == hashlib.sha256(PDF_BYTES).hexdigest()
+    assert summary["pdf_hash"] == {"changed": 1} and summary["check"] == {"new": 1}
+    assert _refetch(store, fetcher, documents)[0]["candidates"] == 0
+
+
+def test_refetch_of_a_changed_signature_is_checked_and_still_fetched_only_once(ticking):
+    """Neighbour: the .sig changes (another encoding of it), the PDF does not; the new pair
+    is not_bound again and gets its own check, and the document is still not selected
+    again, although its latest check is not_bound."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    der = (FIXTURES / "synthetic.der.sig").read_bytes()
+    _serve(session, EO_2012, der, TAMPERED)
+    _, [line] = _refetch(store, fetcher, documents)
+    assert (line["pdf_hash"], line["sig_hash"]) == ("same", "changed")
+    assert (line["pdf_row"], line["sig_row"], line["check"]) == ("reused", "new", "new")
+    assert line["content_bound"] == "not_bound" and len(store.checks) == 2
+    sigs = [a for a in store.artifacts.values() if a.artifact_type == cs.SIG]
+    assert len(sigs) == 2 and len(store.superseded) == 1
+    calls = len(session.calls)
+    assert _refetch(store, fetcher, documents)[0]["candidates"] == 0
+    assert len(session.calls) == calls
+
+
+def test_refetch_selects_only_a_latest_not_bound_digest_mismatch(ticking):
+    """Neighbouring inputs: content_bound, not_measured and not_bound for another reason
+    are not selected; only the digest mismatch is."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(
+        clock,
+        {
+            EO_2012: (SIG_BYTES, PDF_BYTES),  # content_bound
+            EO_94: (SIG_94, PDF_BYTES),  # not_measured (GOST R 34.11-94)
+            EO_OTHER: (SIG_BYTES, TAMPERED),  # not_bound, message_digest_mismatch
+        },
+    )
+    bound = {d.eo_number: c.content_bound for d in documents for i, _, _, c in store.checks
+             if i == d.document_id}  # fmt: skip
+    assert bound == {EO_2012: "content_bound", EO_94: "not_measured", EO_OTHER: "not_bound"}
+    found = cs.refetch_candidates(store, documents)
+    assert [d.eo_number for d in documents if d.document_id in {c.document_id for c in found}] == [
+        EO_OTHER
+    ]
+    store.checks[[d.eo_number for d in documents].index(EO_OTHER)][3].reason = "signature_invalid"
+    assert cs.refetch_candidates(store, documents) == []
+
+
+def test_refetch_ignores_checks_by_another_verifier_version(ticking, monkeypatch):
+    clock = Clock()
+    store, _, _, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    monkeypatch.setattr(vs, "VERIFIER_VERSION", "0.1.2")  # the report's version: not yet checked
+    assert cs.refetch_candidates(store, documents) == []
+
+
+def test_a_failed_refetch_is_logged_and_tried_again(ticking):
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    artifacts, checks = dict(store.artifacts), list(store.checks)
+    _serve(session, EO_2012, SIG_BYTES, [Response(503)] * 3)
+    summary, [line] = _refetch(store, fetcher, documents)
+    assert line["pdf"] == "failed" and line["pdf_hash"] is None and line["sig_hash"] == "same"
+    assert line["check"] is None and line["content_bound"] is None
+    assert store.artifacts == artifacts and store.checks == checks
+    assert [r.http_status for r in store.retrievals[-4:]] == [200, 503, 503, 503]
+    assert summary["pdf_hash"] == {"none": 1}
+    _serve(session, EO_2012, SIG_BYTES, TAMPERED)
+    again, [line] = _refetch(store, fetcher, documents)  # not a measurement: selected again
+    assert again["candidates"] == 1 and line["pdf_hash"] == "same"
+
+
+def test_a_pair_split_across_two_failed_runs_is_selected_again(ticking):
+    """Run 1 gets the .sig and not the PDF, run 2 the PDF and not the .sig: each type was
+    retrieved completely once, but never both in one run, so nothing was measured and the
+    document stays selected; a run that gets both settles it."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    _serve(session, EO_2012, SIG_BYTES, [Response(503)] * 3)
+    assert _refetch(store, fetcher, documents)[0]["candidates"] == 1
+    _serve(session, EO_2012, [Response(503)] * 3, TAMPERED)
+    second, [line] = _refetch(store, fetcher, documents)
+    assert (line["sig"], line["pdf"], line["check"]) == ("failed", "ok", None)
+    assert len(store.checks) == 1
+    assert len(cs.refetch_candidates(store, documents)) == 1  # no pair yet: selected again
+    _serve(session, EO_2012, SIG_BYTES, TAMPERED)
+    third, [line] = _refetch(store, fetcher, documents)
+    assert third["candidates"] == 1 and (line["pdf_hash"], line["sig_hash"]) == ("same", "same")
+    assert cs.refetch_candidates(store, documents) == []
+
+
+def test_a_retry_inside_a_complete_run_settles_and_a_later_failure_reopens(ticking):
+    """Neighbours of the split pair: a run that gets both after a retry of the PDF settles
+    the document; a later run that fails one of them makes it a candidate again."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    _serve(session, EO_2012, SIG_BYTES, [Response(503), Response(data=TAMPERED)])
+    _, [line] = _refetch(store, fetcher, documents)
+    assert line["pdf_status"] == [503, 200] and line["pdf_hash"] == "same"
+    assert cs.refetch_candidates(store, documents) == []
+    [doc] = documents
+    _serve(session, EO_2012, SIG_BYTES, [Response(503)] * 3)
+    record, _ = cs.capture_document(doc, fetcher, cs.Settings(base_url=BASE), uris=uris(EO_2012))
+    store.write(record)  # a later attempt that got the .sig only
+    assert [c.document_id for c in cs.refetch_candidates(store, documents)] == [doc.document_id]
+
+
+def test_a_signature_no_longer_served_on_refetch_is_the_latest_observation(ticking):
+    """A .sig that answers 404 on the refetch gives a not-served check; the latest check
+    wins, as everywhere in --report: the document counts as not_served, not not_bound, its
+    not_bound check is kept, and it is not selected again."""
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    [(_, _, _, first)] = store.checks
+    _serve(session, EO_2012, [Response(404)], TAMPERED)
+    _, [line] = _refetch(store, fetcher, documents)
+    assert (line["sig"], line["sig_hash"], line["pdf_hash"]) == ("not_found", None, "same")
+    assert (line["check"], line["content_bound"]) == ("new", "not_measured")
+    assert line["reason"] == "signature_not_served"
+    assert store.checks[0][3] is first and len(store.checks) == 2
+    strata, _, _ = cs.plan(store, 10, 1, "seed")
+    totals = cs.report(store, strata, documents)["totals"]
+    assert (totals["not_served"], totals["not_bound"]) == (1, 0)
+    assert cs.refetch_candidates(store, documents) == []
+
+
+def test_refetch_honours_the_limit_and_resumes(ticking):
+    clock = Clock()
+    store, session, fetcher, documents = _captured(
+        clock, {EO_2012: (SIG_BYTES, TAMPERED), EO_OTHER: (SIG_BYTES, TAMPERED)}
+    )
+    for eo in (EO_2012, EO_OTHER):
+        _serve(session, eo, SIG_BYTES, TAMPERED)
+    first, lines = _refetch(store, fetcher, documents, limit=1)
+    assert (first["candidates"], first["attempted"]) == (2, 1)
+    assert lines[0]["eo_number"] == documents[0].eo_number  # plan order
+    second, lines = _refetch(store, fetcher, documents)
+    assert (second["candidates"], second["attempted"]) == (1, 1)
+    assert lines[0]["eo_number"] == documents[1].eo_number
+
+
+def test_refetch_keeps_files_by_key_and_logs_no_signer_field(ticking, tmp_path):
+    clock = Clock()
+    store, session, fetcher, documents = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    _serve(session, EO_2012, SIG_BYTES, PDF_BYTES)
+    _, [line] = _refetch(store, fetcher, documents, settings=stores(tmp_path))
+    kept = tmp_path / "keep" / "pdf" / f"{hashlib.sha256(PDF_BYTES).hexdigest()}.pdf"
+    assert kept.read_bytes() == PDF_BYTES
+    text = json.dumps(line)
+    assert "Test Organisation" not in text and "subject" not in text and "issuer" not in text
+    assert hashlib.sha256(SIG_BYTES).hexdigest() not in text  # signature: same/changed only
+
+
+# ---------------------------------------------------------------------------
 # Command line safety
 # ---------------------------------------------------------------------------
 
@@ -1059,3 +1389,68 @@ def test_recheck_needs_keep_sig_dir_on_the_command_line():
     with pytest.raises(SystemExit) as exc:
         cs.main(["--database", "x", "--recheck"], connect=_never)
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("other", ["--report", "--recheck"])
+def test_refetch_not_bound_goes_alone_or_with_dry_run(other, tmp_path):
+    argv = ["--database", "x", "--refetch-not-bound", other, "--keep-sig-dir", str(tmp_path)]
+    with pytest.raises(SystemExit) as exc:
+        cs.main(argv, connect=_never)
+    assert exc.value.code == 2
+
+
+def test_refetch_not_bound_on_the_working_database_needs_yes():
+    with pytest.raises(SystemExit) as exc:
+        cs.main(["--database", "law7", "--refetch-not-bound"], connect=_never)
+    assert exc.value.code == 2
+
+
+def test_refetch_dry_run_lists_candidates_and_makes_no_request_and_no_write(ticking, capsysbinary):
+    class Exploding:
+        headers: dict = {}
+
+        def get(self, *a, **k):
+            pytest.fail("a request in a dry run")
+
+    clock = Clock()
+    store, _, _, documents = _captured(
+        clock, {EO_2012: (SIG_BYTES, TAMPERED), EO_94: (SIG_94, PDF_BYTES)}
+    )
+    store.name = "law7"
+    writes, retrievals = store.writes, len(store.retrievals)
+    capsysbinary.readouterr()
+    code, _ = _main(
+        ["--database", "law7", "--refetch-not-bound", "--dry-run", "--sample-size", "10"],
+        store,
+        session=Exploding(),
+    )  # no --yes needed: a dry run writes nothing
+    assert code == 0 and store.writes == writes and len(store.retrievals) == retrievals
+    printed = json.loads(capsysbinary.readouterr().out.decode("utf-8"))
+    assert printed["candidates"] == 1 and printed["reasons"] == ["message_digest_mismatch"]
+    [listed] = printed["listed"]
+    assert listed["eo_number"] == EO_2012 and listed["reason"] == "message_digest_mismatch"
+    assert listed["pdf_uri"] == uris(EO_2012)[1]
+
+
+def test_refetch_from_the_command_line_writes_one_jsonl_line_per_document(
+    ticking, tmp_path, monkeypatch
+):
+    clock = Clock()
+    store, session, _, _ = _captured(clock, {EO_2012: (SIG_BYTES, TAMPERED)})
+    store.name = "law7"
+    real = cs.Pacer  # the command line paces in real time; the fake session needs no pause
+    monkeypatch.setattr(cs, "Pacer", lambda delay: real(delay, sleep=lambda _: None))
+    _serve(session, EO_2012, SIG_BYTES, TAMPERED)
+    out = tmp_path / "refetch.jsonl"
+    code, _ = _main(
+        [
+            "--database", "law7", "--yes", "--refetch-not-bound", "--sample-size", "10",
+            "--request-delay", "2", "--results-jsonl", str(out),
+        ],
+        store,
+        session=session,
+    )  # fmt: skip
+    assert code == 0
+    [line] = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
+    assert (line["pdf_hash"], line["sig_hash"], line["check"]) == ("same", "same", "existing")
+    assert line["capture"] == "law7.capture_sample@0.1.2"
