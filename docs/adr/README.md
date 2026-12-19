@@ -8,6 +8,7 @@ An architecture decision record (ADR) states how one design question was settled
 |---|---|---|
 | [0001](0001-provenance-storage.md) | Store provenance as source artifacts, retrievals and signature checks | accepted |
 | [0002](0002-source-adapter-contract-v0.md) | Source adapter contract v0 | accepted |
+| [0003](0003-manifest-v0-and-signing.md) | Manifest v0 and how it is signed | accepted |
 
 ## Process
 
