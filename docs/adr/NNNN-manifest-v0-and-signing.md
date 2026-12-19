@@ -5,7 +5,7 @@ deciders:  # the maintainer who accepts it; left empty while proposed
 superseded_by:  # NNNN-short-title.md of the replacing ADR, when superseded
 ---
 
-# 0003. Manifest v0 and how it is signed
+# NNNN. Manifest v0 and how it is signed
 
 ## Context
 
