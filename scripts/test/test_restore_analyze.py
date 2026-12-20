@@ -109,10 +109,73 @@ def test_analyze_follows_a_non_default_container_and_database(tmp_path):
     assert "-d law7_scratch " in calls[restore]
 
 
-def test_a_failed_analyze_stops_the_restore_with_an_error(tmp_path):
+def test_a_failed_analyze_lets_the_restore_go_on(tmp_path):
     run, calls = _restore_postgresql(tmp_path, fail_on="ANALYZE")
-    assert run.returncode == 1, run.stdout + run.stderr
+    assert run.returncode == 0, run.stdout + run.stderr
     assert "ANALYZE failed on database law7" in run.stdout
     assert "PostgreSQL restore completed" not in run.stdout
+    assert "without planner statistics" in run.stdout
     # The dump copy inside the container is removed before ANALYZE runs.
     assert _index(calls, "rm -f /tmp/law7.dump") < _index(calls, "ANALYZE"), calls
+
+
+# The steps main runs, replaced by markers except restore_postgresql itself.
+MAIN_STEPS = (
+    "check_dependencies",
+    "validate_backup",
+    "extract_backup",
+    "check_required_files",
+    "check_containers_running",
+    "restore_qdrant",
+    "verify_restore",
+    "show_summary",
+)
+
+
+def _main(tmp_path: Path, fail_on: str) -> subprocess.CompletedProcess:
+    """Runs the real main with every step but restore_postgresql stubbed by a marker."""
+    lib = tmp_path / "restore_lib.sh"
+    lib.write_text(_without_main_call(RESTORE), encoding="utf-8")
+    shims = tmp_path / "bin"
+    shims.mkdir()
+    for tool in ("docker", "docker-compose", "curl"):
+        (shims / tool).write_text(DOCKER_STUB)
+        (shims / tool).chmod(0o755)
+    log = tmp_path / "docker.log"
+    log.write_text("")
+    stubs = "".join(f"{step}() {{ echo STEP:{step}; }}\n" for step in MAIN_STEPS)
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"\nBACKUP_PATH="$2"\n' + stubs + "main backup_name",
+            "bash",
+            str(lib),
+            str(tmp_path / "backup"),
+        ],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env={
+            **os.environ,
+            "PATH": str(shims) + os.pathsep + os.environ.get("PATH", ""),
+            "DOCKER_LOG": str(log),
+            "DOCKER_FAIL_ON": fail_on,
+        },
+    )
+
+
+def test_main_restores_qdrant_and_exits_1_at_the_end_when_analyze_fails(tmp_path):
+    run = _main(tmp_path, fail_on="ANALYZE")
+    assert run.returncode == 1, run.stdout + run.stderr
+    for step in ("restore_qdrant", "verify_restore", "show_summary"):
+        assert f"STEP:{step}" in run.stdout, run.stdout
+    tail = run.stdout[run.stdout.index("STEP:show_summary") :]
+    assert "ANALYZE failed on database law7" in tail, run.stdout
+
+
+def test_main_exits_0_when_analyze_succeeds(tmp_path):
+    run = _main(tmp_path, fail_on="")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "STEP:show_summary" in run.stdout
+    assert "ANALYZE failed" not in run.stdout

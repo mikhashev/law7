@@ -292,7 +292,7 @@ The script will:
 2. Extract the archive (if needed)
 3. Drop and recreate PostgreSQL database
 4. Restore PostgreSQL data (parallel, 4 jobs)
-5. Gather planner statistics with a database-wide `ANALYZE` (a failure stops the script; it took 4.5 s on a scratch restore of `law7_backup_20261220_145012`, 2026-12-20, PostgreSQL 15.18)
+5. Gather planner statistics with a database-wide `ANALYZE` (on a failure the script reports it, restores Qdrant and verifies as usual, then exits with status 1; it took 4.5 s on a scratch restore of `law7_backup_20261220_145012`, 2026-12-20, PostgreSQL 15.18)
 6. Delete existing Qdrant collection (if exists)
 7. Upload Qdrant snapshot
 8. Verify the restore
