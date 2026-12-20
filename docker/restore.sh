@@ -11,7 +11,7 @@
 # The script will:
 #   1. Validate the backup archive
 #   2. Extract the archive
-#   3. Restore PostgreSQL database
+#   3. Restore PostgreSQL database and gather its planner statistics (ANALYZE)
 #   4. Restore Qdrant collection
 #   5. Verify the restore was successful
 
@@ -33,6 +33,9 @@ POSTGRES_DB="law7"
 QDRANT_CONTAINER="law7-qdrant"
 QDRANT_URL="http://localhost:6333"
 QDRANT_COLLECTION="law_chunks"
+
+# Set when ANALYZE fails: the restore goes on and main exits 1 at the very end.
+ANALYZE_FAILED=0
 
 # Color output
 RED='\033[0;31m'
@@ -246,6 +249,19 @@ restore_postgresql() {
     log_info "Cleaning up dump copy inside container..."
     MSYS_NO_PATHCONV=1 docker exec ${POSTGRES_CONTAINER} rm -f /tmp/law7.dump
 
+    # pg_restore loads no planner statistics; without them every query is
+    # planned blind until autovacuum reaches the tables.
+    log_info "Gathering planner statistics (ANALYZE)..."
+    # A failure does not stop the restore: the data is in place and autovacuum
+    # gathers the statistics later; main still exits 1 at the end.
+    if ! docker exec ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -v ON_ERROR_STOP=1 -c "ANALYZE;"; then
+        ANALYZE_FAILED=1
+        log_error "ANALYZE failed on database ${POSTGRES_DB}; the data is restored but has no planner statistics."
+        log_info "Run it by hand: docker exec ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -c 'ANALYZE;'"
+        log_warn "PostgreSQL data restored without planner statistics; continuing with Qdrant."
+        return 0
+    fi
+
     log_success "PostgreSQL restore completed."
 }
 
@@ -409,6 +425,12 @@ main() {
     verify_restore
 
     show_summary
+
+    if [ "${ANALYZE_FAILED}" -ne 0 ]; then
+        log_error "Restore finished, but ANALYZE failed on database ${POSTGRES_DB} (see above): exiting with status 1."
+        log_info "Run it by hand: docker exec ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -c 'ANALYZE;'"
+        exit 1
+    fi
 }
 
 # Run main function
