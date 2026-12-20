@@ -111,23 +111,31 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 
 You need Node.js 22.12+, Docker with Compose v2, and an MCP client (the last line uses the
 Claude Code CLI). Python is needed only to build the data yourself (see
-[docs/SETUP.md](docs/SETUP.md)). The public snapshot is withdrawn while a new one is
-prepared ([docs/SETUP.md](docs/SETUP.md#1-get-the-data)); with an archive you already have,
-place it in `docker/backups/` and restore it as below.
+[docs/SETUP.md](docs/SETUP.md)). The public snapshot is the archive
+`law7_backup_20261220_124603.tar.gz`, 233,747,042 bytes, SHA256
+`8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd`, also on
+[Google Drive](https://drive.google.com/file/d/1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v/view?usp=sharing)
+([docs/SETUP.md](docs/SETUP.md#1-get-the-data)).
 
 ```bash
 git clone https://github.com/mikhashev/law7 && cd law7
-# place a backup archive in docker/backups/ (public download withdrawn for now)
+mkdir -p docker/backups && curl -fL -o docker/backups/law7_backup_20261220_124603.tar.gz \
+  "https://drive.usercontent.google.com/download?id=1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v&export=download&confirm=t"
+(cd docker/backups && echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | sha256sum -c -)
 cp .env.example .env && cp docker/.env.example docker/.env
 # set the same DB_PASSWORD in .env and docker/.env before starting the database
-cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20260211_014519 && cd ..
+cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20261220_124603 && cd ..
+# the one post-restore migration this archive needs (several minutes; no client connected)
+docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
+docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
 npm ci && npm run build
 # Linux/macOS; on Windows pass the full path, e.g. C:/path/to/law7/dist/index.js
 claude mcp add law7 -- node "$(pwd)/dist/index.js"
 ```
 
-Post-restore migrations, Claude Desktop configuration, building the data from official sources,
-and usage tips are in [docs/SETUP.md](docs/SETUP.md).
+The checksum command for macOS, the migrations the withdrawn 2026-02-11 archive needs, Claude
+Desktop configuration, building the data from official sources, and usage tips are in
+[docs/SETUP.md](docs/SETUP.md).
 
 ## Architecture
 

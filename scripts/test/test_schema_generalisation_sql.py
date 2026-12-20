@@ -317,10 +317,13 @@ def test_the_restore_documents_name_016(document: str):
 
 def test_the_readme_orders_016_after_004_and_closes_known_gap_4():
     readme = (MIGRATIONS / "README.md").read_text(encoding="utf-8")
-    order = readme[readme.index("## Order on a restored backup") :]
+    order = readme[readme.index("### The 2026-02-11 backup") :]
     order = order[: order.index("\n### ")]
     assert order.index("004_consolidated_codes_referents.sql") < order.index(
         "016_schema_generalisation.sql"
     )
+    newer = readme[readme.index("### The 2026-12-20 backup") :]
+    newer = newer[: newer.index("\n### ")]
+    assert "016_schema_generalisation.sql" in newer
     gap = re.search(r"^4\. .*$", readme[readme.index("## Known gaps") :], re.M).group(0)
     assert "016" in gap

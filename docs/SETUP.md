@@ -27,23 +27,47 @@ The MCP server reads from a local PostgreSQL database, so set up PostgreSQL and 
 ## 1. Get the data
 
 The public database backup is a frozen [snapshot](GLOSSARY.md) of the Russian corpus (`Phase 1`).
-It has not been synced since; see [SCOPE.md](SCOPE.md) for its date and contents.
+Its documents have publish dates up to 2026-02-06: no sync has run since. See [SCOPE.md](SCOPE.md)
+for its contents.
 
-The public backup is **withdrawn** while a new one is prepared: the 2026-02-11 archive also held a table of article numbers taken from a commercial copy of the codes, which migration 015 removes (pull request [#191](https://github.com/mikhashev/law7/pull/191)). A new archive will be published here once it passes `docker/check-backup.sh`, which includes the personal data guard.
+| Property | Value |
+|----------|-------|
+| **File** | `law7_backup_20261220_124603.tar.gz` |
+| **Size** | 233,747,042 bytes |
+| **SHA256** | `8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd` |
+| **Taken** | 2026-12-20 05:46 UTC by `docker/backup.sh` from the working database (the time in the file name is UTC+7) |
+| **Download** | [Google Drive](https://drive.google.com/file/d/1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v/view?usp=sharing) |
 
-If you already have the withdrawn archive, it is `law7_backup_20260211_014519.tar.gz` with
-SHA256 `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`; restore it as below and
-apply the post-restore migrations, 015 included.
-
-The SHA256 identifies the raw `.tar.gz` archive as distributed, **before** any local migration
-is applied. Check it before restoring:
+Or download it from the command line into `docker/backups/`, where `docker/restore.sh` looks for it:
 
 ```bash
-sha256sum law7_backup_20260211_014519.tar.gz        # Linux / Git Bash / WSL
-shasum -a 256 law7_backup_20260211_014519.tar.gz    # macOS
+mkdir -p docker/backups
+curl -fL -o docker/backups/law7_backup_20261220_124603.tar.gz \
+  "https://drive.usercontent.google.com/download?id=1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v&export=download&confirm=t"
+```
+
+The SHA256 identifies the raw `.tar.gz` archive as distributed, **before** any local migration
+is applied. Check it before restoring; each command prints `law7_backup_20261220_124603.tar.gz: OK`:
+
+```bash
+cd docker/backups
+echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | sha256sum -c -        # Linux / Git Bash / WSL
+echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | shasum -a 256 -c -   # macOS
+cd ../..
 ```
 
 `docker/check-backup.sh` checks a whole archive (see [BACKUP_RESTORE.md](BACKUP_RESTORE.md#verifying-backups)).
+This archive passed it before publication, personal data guard included: it holds the hashes and
+keys of the signature sample (issue [#104](https://github.com/mikhashev/law7/issues/104)), no
+signature or PDF bytes, and signer fields only from the allowlist of [SCOPE.md](SCOPE.md) §1.4.
+
+The earlier archive `law7_backup_20260211_014519.tar.gz` (SHA256
+`70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`) was withdrawn on 2026-12-18
+and can no longer be downloaded: it also held a table of article numbers taken from a commercial
+copy of the codes, which migration 015 removes (pull request
+[#191](https://github.com/mikhashev/law7/pull/191)). If you have it, restore it the same way and
+apply the migrations [BACKUP_RESTORE.md](BACKUP_RESTORE.md#post-restore-migrations) lists for it,
+015 included.
 
 Without the archive, build the database yourself from the official sources (Option B below).
 The base-code import is still being repaired (issues
@@ -57,8 +81,8 @@ The base-code import is still being repaired (issues
 Skip the data sync and restore the pre-built database:
 
 ```bash
-# 1. Place the backup .tar.gz in docker/backups/ (the public download is withdrawn
-#    for now; see "1. Get the data" above)
+# 1. Download the backup .tar.gz into docker/backups/ and check its SHA256
+#    (see "1. Get the data" above)
 
 # 2. Configure credentials (keep root .env and docker/.env passwords in sync)
 cp .env.example .env
@@ -67,22 +91,18 @@ cp docker/.env.example docker/.env
 # 3. Start Docker services and restore the backup
 cd docker
 docker compose up -d --wait
-./restore.sh law7_backup_20260211_014519
+./restore.sh law7_backup_20261220_124603
 cd ..
 
-# 4. Apply post-restore SQL migrations (003-004 schema alignment, 013-014 provenance, 015 drops numbers
-#    from a commercial copy, 016 generalises the schema; Bash / Git Bash / WSL)
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/003_consolidated_codes_official_acts.sql
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/004_consolidated_codes_referents.sql
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/013_source_provenance.sql
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/014_signature_check_reason.sql
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/015_drop_commercial_article_numbers.sql
+# 4. Apply the one post-restore SQL migration this archive needs: 016 generalises the schema
+#    (Bash / Git Bash / WSL). It locks documents for several minutes: run it before connecting a client.
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
 docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
-#    Do not glob 003_*.sql (003_add_download_urls_column.sql is already in the dump).
-#    The audited article fixes (005-012) overwrite the raw snapshot baseline: apply them in place
-#    or to a separate restore. See docs/BACKUP_RESTORE.md for exact psql commands and
-#    unmigrated vs. migrated notes
+#    The archive already holds 003-004 (schema alignment), 005-012 (audited article fixes),
+#    013-014 (provenance) and 015 (numbers from a commercial copy dropped).
+#    The withdrawn 2026-02-11 archive needs, before 016, 003_consolidated_codes_official_acts.sql,
+#    004_consolidated_codes_referents.sql, 013_source_provenance.sql, 014_signature_check_reason.sql
+#    and 015_drop_commercial_article_numbers.sql: see docs/BACKUP_RESTORE.md, "Post-Restore Migrations".
 
 # 5. Build and start the MCP server
 npm ci && npm run build && npm start
