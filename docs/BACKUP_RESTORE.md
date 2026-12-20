@@ -24,7 +24,7 @@ The law7 project uses two databases:
 
 *Note: Redis was removed on 2026-09-14 and is not part of the stack or backups.*
 
-**Total backup size**: 233,747,042 bytes compressed (the 2026-12-20 archive); ~218 MB for the withdrawn 2026-02-11 archive
+**Total backup size**: 238,992,896 bytes compressed (the 2026-12-20 archive `law7_backup_20261220_145012`); 233,747,042 bytes for the superseded `law7_backup_20261220_124603`; ~218 MB for the withdrawn 2026-02-11 archive
 
 ### What Gets Backed Up
 
@@ -34,7 +34,7 @@ The law7 project uses two databases:
 
 ### Database Statistics (Current Backup)
 
-See [SCOPE.md](SCOPE.md) for the statistics `docker/check-backup.sh` printed for `law7_backup_20261220_124603.tar.gz` (data up to 2026-02-06) and for the authoritative measured counts (documents, annotation rows, consolidated code articles, court decisions, interpretations, Qdrant vectors, and snapshot freshness). SCOPE.md says for each figure the database it was measured on; most were measured on the withdrawn 2026-02-11 archive or a restored copy of it.
+See [SCOPE.md](SCOPE.md) for the statistics `docker/check-backup.sh` printed for `law7_backup_20261220_145012.tar.gz` (data up to 2026-02-06) and for the authoritative measured counts (documents, annotation rows, consolidated code articles, court decisions, interpretations, Qdrant vectors, and snapshot freshness). SCOPE.md says for each figure the database it was measured on; most were measured on the withdrawn 2026-02-11 archive or a restored copy of it.
 
 ## Quick Start: Download Latest Backup
 
@@ -42,14 +42,18 @@ See [SCOPE.md](SCOPE.md) for the statistics `docker/check-backup.sh` printed for
 
 | Property | Value |
 |----------|-------|
-| **File** | `law7_backup_20261220_124603.tar.gz` |
-| **Size** | 233,747,042 bytes |
-| **SHA256** | `8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd` |
-| **Taken** | 2026-12-20 05:46 UTC by `docker/backup.sh` from the working database `law7` (the time in the file name is UTC+7) |
+| **File** | `law7_backup_20261220_145012.tar.gz` |
+| **Size** | 238,992,896 bytes |
+| **SHA256** | `d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa` |
+| **Taken** | 2026-12-20 07:50 UTC by `docker/backup.sh` from the working database `law7` (the time in the file name is UTC+7) |
 | **Contents** | `postgresql/law7.dump`, `qdrant/law_chunks.snapshot`, `.env.example`, `README.md` |
-| **Download** | [Google Drive](https://drive.google.com/file/d/1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v/view?usp=sharing); direct link for `curl` below |
+| **Download** | [Google Drive](https://drive.google.com/file/d/13EvWy8XcA1Ao183rxLaNY-Vx-1LMIFoS/view?usp=sharing); direct link for `curl` below |
 
-It passed `docker/check-backup.sh` before publication: all required files present, and the [personal data guard](#personal-data-guard) found no signature bytes and no signer field outside the allowlist. Its documents are those of the 2026-02-11 archive (publish dates up to 2026-02-06; no crawl has run since). Unlike that archive it already holds the effects of migrations `003_consolidated_codes_official_acts` to `015`, the audited article corrections `005`–`012` included, and the provenance rows of the signature sample of issue #104: hashes and keys only, no signature or PDF bytes. After restoring it, apply only `016` ([Post-Restore Migrations](#post-restore-migrations)).
+It passed `docker/check-backup.sh` before publication (2026-12-20): all required files present, and the [personal data guard](#personal-data-guard) found no signature bytes and no signer field outside the allowlist. Its documents are those of the 2026-02-11 archive (publish dates up to 2026-02-06; no crawl has run since). Unlike that archive it already holds the effects of migrations `003_consolidated_codes_official_acts` to `016`, the audited article corrections `005`–`012` included, the two column comments of `001_add_source_column`, and the provenance rows of the signature sample of issue #104: hashes and keys only, no signature or PDF bytes. After restoring it, no SQL migration and no `VACUUM` is needed ([Post-Restore Migrations](#post-restore-migrations)).
+
+### Superseded Archive
+
+`law7_backup_20261220_124603.tar.gz` (233,747,042 bytes, SHA256 `8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd`), taken on 2026-12-20 at 05:46 UTC, was the public backup until `law7_backup_20261220_145012` replaced it the same day. It was taken before `016` and the two column comments of `001_add_source_column` were applied to the working database. If you have it, restore it the same way and apply only `016`, then `VACUUM`: see [The superseded 2026-12-20 archive](#the-superseded-2026-12-20-archive-124603).
 
 ### Withdrawn Archive
 
@@ -75,20 +79,18 @@ cp docker/.env.example docker/.env
 # 2. Download the archive into docker/backups/ and check its SHA256 (prints "...tar.gz: OK";
 #    on macOS use "shasum -a 256 -c -" instead of "sha256sum -c -")
 mkdir -p docker/backups
-curl -fL -o docker/backups/law7_backup_20261220_124603.tar.gz \
-  "https://drive.usercontent.google.com/download?id=1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v&export=download&confirm=t"
-(cd docker/backups && echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | sha256sum -c -)
+curl -fL -o docker/backups/law7_backup_20261220_145012.tar.gz \
+  "https://drive.usercontent.google.com/download?id=13EvWy8XcA1Ao183rxLaNY-Vx-1LMIFoS&export=download&confirm=t"
+(cd docker/backups && echo "d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa  law7_backup_20261220_145012.tar.gz" | sha256sum -c -)
 
 # 3. Start Docker services and restore backup
 cd docker
 docker compose up -d --wait
-./restore.sh law7_backup_20261220_124603
+./restore.sh law7_backup_20261220_145012
 cd ..
 
-# 4. Apply the one post-restore SQL migration this archive needs (Bash / Git Bash / WSL; see
-#    "Post-Restore Migrations" below). It locks documents for several minutes: no client connected.
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
-docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
+# No post-restore SQL migration and no VACUUM: this archive already holds 016
+# (see "Post-Restore Migrations" below for older archives).
 ```
 
 ### Legal Disclaimer
@@ -115,7 +117,7 @@ cd docker
 This creates a timestamped backup in `docker/backups/`:
 ```
 backups/
-└── law7_backup_20261220_124603/
+└── law7_backup_20261220_145012/
     ├── README.md
     ├── .env.example
     ├── postgresql/
@@ -128,8 +130,8 @@ backups/
 
 The script also creates a compressed archive ready for sharing:
 ```
-law7_backup_20261220_124603.tar.gz
-law7_backup_20261220_124603.tar.gz.sha256
+law7_backup_20261220_145012.tar.gz
+law7_backup_20261220_145012.tar.gz.sha256
 ```
 
 ### Prerequisites
@@ -174,7 +176,7 @@ LAW7_BACKUP_DB=law7_scratch ./backup.sh --guard-only
 
 ```bash
 cd docker
-./check-backup.sh backups/law7_backup_20261220_124603.tar.gz
+./check-backup.sh backups/law7_backup_20261220_145012.tar.gz
 ```
 
 ### What Gets Checked
@@ -216,7 +218,7 @@ cd docker
 
 ```bash
 cd docker
-./restore.sh law7_backup_20261220_124603
+./restore.sh law7_backup_20261220_145012
 ```
 
 ### Prerequisites for Restore
@@ -282,7 +284,7 @@ Wait for containers to be healthy (10-20 seconds).
 #### 5. Restore Database
 
 ```bash
-./restore.sh law7_backup_20261220_124603
+./restore.sh law7_backup_20261220_145012
 ```
 
 The script will:
@@ -296,7 +298,7 @@ The script will:
 
 #### 6. Apply Post-Restore Migrations
 
-`restore.sh` loads the dump as it is and does **not** automatically apply SQL migrations under `docker/postgres/migrations/`. The 2026-12-20 archive needs only `016`; the withdrawn 2026-02-11 archive needs `003`, `004` and `013` to `016`, and optionally the audited article corrections (`005`–`012`). See [Post-Restore Migrations](#post-restore-migrations) below.
+`restore.sh` loads the dump as it is and does **not** automatically apply SQL migrations under `docker/postgres/migrations/`. The 2026-12-20 archive `law7_backup_20261220_145012` needs none; the superseded `law7_backup_20261220_124603` needs only `016`; the withdrawn 2026-02-11 archive needs `003`, `004` and `013` to `016`, and optionally the audited article corrections (`005`–`012`). See [Post-Restore Migrations](#post-restore-migrations) below.
 
 #### 7. Verify Restore
 
@@ -329,16 +331,20 @@ Every migration, what it does, whether it is idempotent, whether `init.sql` alre
 
 ### The 2026-12-20 archive
 
-`law7_backup_20261220_124603.tar.gz` (SHA256 `8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd`) was taken from a database that had the effects of `003_consolidated_codes_official_acts`, `004`, the audited article corrections `005`–`012`, `013`, `014` and `015` (no `article_number_reference` table; the corrected `code_article_versions` rows, [SCOPE.md](SCOPE.md) §1), and of the earlier `001_phase7_countries` (`documents.jurisdiction_level`), `002_add_official_interpretations_unique_constraint` (the constraint `official_interpretations_unique_doc`) and `003_add_download_urls_column` (`official_interpretations.download_urls`). It does not have `016_schema_generalisation` (no `official_sources` table, no `consolidated_codes.country_id`). The schema was read on 2026-12-20 from the working database `law7` the archive was taken from, which had not changed since.
+`law7_backup_20261220_145012.tar.gz` (SHA256 `d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa`) was taken on 2026-12-20 at 07:50 UTC from the working database `law7`, after `016_schema_generalisation` had been applied to it (05:58–06:05 UTC), then `VACUUM (PARALLEL 0, ANALYZE) documents`, and after the two column comments of `001_add_source_column` had been applied to it (06:44 UTC, pull request [#222](https://github.com/mikhashev/law7/pull/222)). It has the effects of `003_consolidated_codes_official_acts`, `004`, the audited article corrections `005`–`012`, `013`, `014`, `015` (no `article_number_reference` table; the corrected `code_article_versions` rows, [SCOPE.md](SCOPE.md) §1) and `016` (the table `official_sources`, `consolidated_codes.country_id`, `countries.fts_config`), of the earlier `001_phase7_countries` (`documents.jurisdiction_level`), `002_add_official_interpretations_unique_constraint` (the constraint `official_interpretations_unique_doc`) and `003_add_download_urls_column` (`official_interpretations.download_urls`), and both indexes and both column comments of `001_add_source_column`. The schema was read on 2026-12-20 from the archive's own `postgresql/law7.dump` with `pg_restore --schema-only` (PostgreSQL 15.18), without restoring it.
 
-Apply only `016`, then `VACUUM`. `016` holds an exclusive lock on `documents` for several minutes (duration measured on the 2026-02-11 archive: [migrations README](../docker/postgres/migrations/README.md)), so run it before connecting any client. Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is not supported in Windows PowerShell 5.1):
+Apply nothing: no SQL migration and no `VACUUM`. A restore test on 2026-12-20 into a scratch database (`pg_restore` exit 0 in 3 min 34 s) found the effects of `016` in place (country `RU` with `fts_config` `russian`, one `official_sources` row, `documents.source_doc_id` filled in all 1,136,605 rows, `consolidated_codes.country_id` filled in 23 of 23 rows) and the comment on `consolidated_codes.source`; running `016_schema_generalisation.sql` again on it changed no row.
+
+The article corrections `005`–`012` are already applied in this archive, so it cannot reproduce the unmodified 2026-02-11 rows of `code_article_versions`; only the 2026-02-11 archive can.
+
+### The superseded 2026-12-20 archive (`124603`)
+
+`law7_backup_20261220_124603.tar.gz` (SHA256 `8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd`), taken on 2026-12-20 at 05:46 UTC, lacks the effects of `016` (no `official_sources` table, no `consolidated_codes.country_id`) and the two column comments of `001_add_source_column`, which were applied to the working database after it was taken. If you restored it, apply only `016`, then `VACUUM`; the comments are optional (the two `COMMENT ON COLUMN` statements of `001_add_source_column.sql`). `016` holds an exclusive lock on `documents` for several minutes (duration measured on the 2026-02-11 archive: [migrations README](../docker/postgres/migrations/README.md)), so run it before connecting any client. Run from the repository root (Bash / Git Bash / WSL — stdin redirection `<` is not supported in Windows PowerShell 5.1):
 
 ```bash
 docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
 docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
 ```
-
-The article corrections `005`–`012` are already applied in this archive, so it cannot reproduce the unmodified 2026-02-11 rows of `code_article_versions`; only the 2026-02-11 archive can.
 
 ### The 2026-02-11 archive (withdrawn)
 
@@ -408,8 +414,8 @@ done
 
 Share these files:
 ```
-law7_backup_20261220_124603.tar.gz
-law7_backup_20261220_124603.tar.gz.sha256
+law7_backup_20261220_145012.tar.gz
+law7_backup_20261220_145012.tar.gz.sha256
 ```
 
 ### How to Share
@@ -461,7 +467,7 @@ docker exec -i law7-postgres pg_restore -U law7 -d law7 -j 1 \
 **Solution**: Manually delete before restore:
 ```bash
 curl -X DELETE "http://localhost:6333/collections/law_chunks"
-./restore.sh law7_backup_20261220_124603
+./restore.sh law7_backup_20261220_145012
 ```
 
 ### Checksum Verification Failed

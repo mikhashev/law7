@@ -112,28 +112,26 @@ Measured status, per tool and per dataset, is in [docs/SCOPE.md](docs/SCOPE.md).
 You need Node.js 22.12+, Docker with Compose v2, and an MCP client (the last line uses the
 Claude Code CLI). Python is needed only to build the data yourself (see
 [docs/SETUP.md](docs/SETUP.md)). The public snapshot is the archive
-`law7_backup_20261220_124603.tar.gz`, 233,747,042 bytes, SHA256
-`8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd`, also on
-[Google Drive](https://drive.google.com/file/d/1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v/view?usp=sharing)
-([docs/SETUP.md](docs/SETUP.md#1-get-the-data)).
+`law7_backup_20261220_145012.tar.gz`, 238,992,896 bytes, SHA256
+`d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa`, also on
+[Google Drive](https://drive.google.com/file/d/13EvWy8XcA1Ao183rxLaNY-Vx-1LMIFoS/view?usp=sharing)
+([docs/SETUP.md](docs/SETUP.md#1-get-the-data)). It already holds migrations `003` to
+`016`: no SQL migration and no `VACUUM` is run after restoring it.
 
 ```bash
 git clone https://github.com/mikhashev/law7 && cd law7
-mkdir -p docker/backups && curl -fL -o docker/backups/law7_backup_20261220_124603.tar.gz \
-  "https://drive.usercontent.google.com/download?id=1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v&export=download&confirm=t"
-(cd docker/backups && echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | sha256sum -c -)
+mkdir -p docker/backups && curl -fL -o docker/backups/law7_backup_20261220_145012.tar.gz \
+  "https://drive.usercontent.google.com/download?id=13EvWy8XcA1Ao183rxLaNY-Vx-1LMIFoS&export=download&confirm=t"
+(cd docker/backups && echo "d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa  law7_backup_20261220_145012.tar.gz" | sha256sum -c -)
 cp .env.example .env && cp docker/.env.example docker/.env
 # set the same DB_PASSWORD in .env and docker/.env before starting the database
-cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20261220_124603 && cd ..
-# the one post-restore migration this archive needs (several minutes; no client connected)
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
-docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
+cd docker && docker compose up -d --wait && ./restore.sh law7_backup_20261220_145012 && cd ..
 npm ci && npm run build
 # Linux/macOS; on Windows pass the full path, e.g. C:/path/to/law7/dist/index.js
 claude mcp add law7 -- node "$(pwd)/dist/index.js"
 ```
 
-The checksum command for macOS, the migrations the withdrawn 2026-02-11 archive needs, Claude
+The checksum command for macOS, the migrations the older archives need, Claude
 Desktop configuration, building the data from official sources, and usage tips are in
 [docs/SETUP.md](docs/SETUP.md).
 
