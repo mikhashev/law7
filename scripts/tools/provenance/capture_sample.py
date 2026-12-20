@@ -81,7 +81,7 @@ for _path in (_HERE, _HERE.parents[1]):  # verify_sig, then scripts/ (for core.c
 import verify_sig as vs  # noqa: E402
 
 CAPTURE_ID = "law7.capture_sample"
-CAPTURE_VERSION = "0.1.2"
+CAPTURE_VERSION = "0.1.3"
 USER_AGENT = f"{CAPTURE_ID}/{CAPTURE_VERSION} (+https://github.com/mikhashev/law7)"
 DEFAULT_BASE_URL = "http://publication.pravo.gov.ru"
 WORKING_DATABASE = "law7"
@@ -1505,7 +1505,11 @@ def refetch(
 
 
 def report(store: Store, strata: list[Stratum], documents: list[SampleDocument]) -> dict[str, Any]:
-    """Raw counts per stratum, Wilson intervals, stratified shares, and reasons by line."""
+    """Raw counts per stratum, Wilson intervals, stratified shares, and reasons by line.
+
+    Every share (served, ``content_bound``, not served, ``not_measured``) is taken over the
+    measured documents, those whose ``.sig`` was served or answered 404.
+    """
     outcomes = store.outcomes(
         [d.document_id for d in documents], vs.VERIFIER_ID, vs.VERIFIER_VERSION
     )
@@ -1537,6 +1541,10 @@ def report(store: Store, strata: list[Stratum], documents: list[SampleDocument])
                 "served_wilson_95": wilson_interval(served, measured),
                 "content_bound_of_measured": c["content_bound"] / measured if measured else None,
                 "content_bound_wilson_95": wilson_interval(c["content_bound"], measured),
+                "not_served_share": c["not_served"] / measured if measured else None,
+                "not_served_wilson_95": wilson_interval(c["not_served"], measured),
+                "not_measured_share": c["not_measured"] / measured if measured else None,
+                "not_measured_wilson_95": wilson_interval(c["not_measured"], measured),
             }
         )
 
@@ -1556,6 +1564,8 @@ def report(store: Store, strata: list[Stratum], documents: list[SampleDocument])
                 "content_bound": overall(
                     lambda r: r["content_bound"], lambda r, k=k: group(r) == k
                 ),
+                "not_served": overall(lambda r: r["not_served"], lambda r, k=k: group(r) == k),
+                "not_measured": overall(lambda r: r["not_measured"], lambda r, k=k: group(r) == k),
             }
             for k in keys
         }
@@ -1574,6 +1584,8 @@ def report(store: Store, strata: list[Stratum], documents: list[SampleDocument])
         "strata": rows,
         "overall_served": overall(served),
         "overall_content_bound": overall(lambda r: r["content_bound"]),
+        "overall_not_served": overall(lambda r: r["not_served"]),
+        "overall_not_measured": overall(lambda r: r["not_measured"]),
         "by_class": by(lambda r: "federal" if r["block"] == FEDERAL_BLOCK else "regional"),
         "by_year": by(lambda r: r["year"]),
         "totals": {k: sum(r[k] for r in rows) for k in classes},
