@@ -166,13 +166,16 @@ def main() -> int:
         return 1
 
     if args.json_report is not None:
-        json_report = args.json_report
+        failures = parse_failures(args.json_report)
     else:
-        tmp_dir = Path(tempfile.mkdtemp(prefix="law7-vitest-"))
-        json_report = tmp_dir / "vitest-report.json"
-        run_vitest(json_report)
+        # The report is read once, here; the directory goes with it so a
+        # local run leaves nothing behind in the temp folder. A file still held
+        # open (a scanner on Windows) must not turn a passing run into a crash.
+        with tempfile.TemporaryDirectory(prefix="law7-vitest-", ignore_cleanup_errors=True) as tmp_dir:
+            json_report = Path(tmp_dir) / "vitest-report.json"
+            run_vitest(json_report)
+            failures = parse_failures(json_report)
 
-    failures = parse_failures(json_report)
     running_version = args.override_version or get_vitest_version()
     section = allow.sections.get("vitest")
 

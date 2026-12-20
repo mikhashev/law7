@@ -170,13 +170,16 @@ def main() -> int:
         return 1
 
     if args.junit_xml is not None:
-        junit_xml = args.junit_xml
+        failures = parse_failures(args.junit_xml)
     else:
-        tmp_dir = Path(tempfile.mkdtemp(prefix="law7-pytest-"))
-        junit_xml = tmp_dir / "pytest-report.xml"
-        run_pytest(junit_xml)
+        # The report is read once, here; the directory goes with it so a
+        # local run leaves nothing behind in the temp folder. A file still held
+        # open (a scanner on Windows) must not turn a passing run into a crash.
+        with tempfile.TemporaryDirectory(prefix="law7-pytest-", ignore_cleanup_errors=True) as tmp_dir:
+            junit_xml = Path(tmp_dir) / "pytest-report.xml"
+            run_pytest(junit_xml)
+            failures = parse_failures(junit_xml)
 
-    failures = parse_failures(junit_xml)
     running_version = args.override_version or get_pytest_version()
     section = allow.sections.get("pytest")
 

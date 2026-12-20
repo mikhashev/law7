@@ -161,13 +161,16 @@ def main() -> int:
         return 1
 
     if args.tsc_log is not None:
-        log_path = args.tsc_log
+        error_files = parse_errors(args.tsc_log)
     else:
-        tmp_dir = Path(tempfile.mkdtemp(prefix="law7-tsc-"))
-        log_path = tmp_dir / "tsc.log"
-        run_tsc(log_path)
+        # The log is read once, here; the directory goes with it so a
+        # local run leaves nothing behind in the temp folder. A file still held
+        # open (a scanner on Windows) must not turn a passing run into a crash.
+        with tempfile.TemporaryDirectory(prefix="law7-tsc-", ignore_cleanup_errors=True) as tmp_dir:
+            log_path = Path(tmp_dir) / "tsc.log"
+            run_tsc(log_path)
+            error_files = parse_errors(log_path)
 
-    error_files = parse_errors(log_path)
     total = len(error_files)
     running_version = args.override_version or get_tsc_version()
     section = allow.sections.get("tsc-files")
