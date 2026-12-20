@@ -105,7 +105,8 @@ Read on 2026-12-20 from the schema of the working database `law7` the archive wa
 - **Contains** the effects of `001_phase7_countries` (the column `documents.jurisdiction_level`), `002_add_official_interpretations_unique_constraint` (the constraint `official_interpretations_unique_doc`) and `003_add_download_urls_column` (`official_interpretations.download_urls`).
 - **Contains** the rows of the signature sample of issue #104 in `source_artifacts`, `source_retrievals` and `signature_checks`: hashes and keys only, no signature or PDF bytes, signer fields within the allowlist of `docs/SCOPE.md` §1.4. `docker/check-backup.sh` ran the personal data guard on the archive on 2026-12-20 and it passed. The row counts are in `docs/SCOPE.md` (*Public backup*).
 - **Does not contain** `016_schema_generalisation` (no `official_sources` table, no `consolidated_codes.country_id`).
-- **Not checked**: the index and comments of `001_add_source_column`, and the shape of the tables of `001_phase7c_regional_courts_ministry`.
+- **Has** both indexes of `001_add_source_column` (`idx_consolidated_codes_source`, `idx_code_article_versions_source`) and **not** its two column comments on `consolidated_codes.source` and `code_article_versions.source`: read on the working database on 2026-12-20 (`pg_indexes`, `col_description`), which these columns and indexes have not changed in since the archive was taken.
+- **Not checked**: the shape of the tables of `001_phase7c_regional_courts_ministry`.
 
 ### What the 2026-02-11 backup contains
 
