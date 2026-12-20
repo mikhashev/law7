@@ -292,9 +292,10 @@ The script will:
 2. Extract the archive (if needed)
 3. Drop and recreate PostgreSQL database
 4. Restore PostgreSQL data (parallel, 4 jobs)
-5. Delete existing Qdrant collection (if exists)
-6. Upload Qdrant snapshot
-7. Verify the restore
+5. Gather planner statistics with a database-wide `ANALYZE` (a failure stops the script; it took 4.5 s on a scratch restore of `law7_backup_20261220_145012`, 2026-12-20, PostgreSQL 15.18)
+6. Delete existing Qdrant collection (if exists)
+7. Upload Qdrant snapshot
+8. Verify the restore
 
 #### 6. Apply Post-Restore Migrations
 
@@ -333,7 +334,7 @@ Every migration, what it does, whether it is idempotent, whether `init.sql` alre
 
 `law7_backup_20261220_145012.tar.gz` (SHA256 `d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa`) was taken on 2026-12-20 at 07:50 UTC from the working database `law7`, after `016_schema_generalisation` had been applied to it (05:58–06:05 UTC), then `VACUUM (PARALLEL 0, ANALYZE) documents`, and after the two column comments of `001_add_source_column` had been applied to it (06:44 UTC, pull request [#222](https://github.com/mikhashev/law7/pull/222)). It has the effects of `003_consolidated_codes_official_acts`, `004`, the audited article corrections `005`–`012`, `013`, `014`, `015` (no `article_number_reference` table; the corrected `code_article_versions` rows, [SCOPE.md](SCOPE.md) §1) and `016` (the table `official_sources`, `consolidated_codes.country_id`, `countries.fts_config`), of the earlier `001_phase7_countries` (`documents.jurisdiction_level`), `002_add_official_interpretations_unique_constraint` (the constraint `official_interpretations_unique_doc`) and `003_add_download_urls_column` (`official_interpretations.download_urls`), and both indexes and both column comments of `001_add_source_column`. The schema was read on 2026-12-20 from the archive's own `postgresql/law7.dump` with `pg_restore --schema-only` (PostgreSQL 15.18), without restoring it.
 
-Apply nothing: no SQL migration and no `VACUUM`. A restore test on 2026-12-20 into a scratch database (`pg_restore` exit 0 in 3 min 34 s) found the effects of `016` in place (country `RU` with `fts_config` `russian`, one `official_sources` row, `documents.source_doc_id` filled in all 1,136,605 rows, `consolidated_codes.country_id` filled in 23 of 23 rows) and the comment on `consolidated_codes.source`; running `016_schema_generalisation.sql` again on it changed no row.
+Apply nothing: no SQL migration and no `VACUUM` (`restore.sh` runs `ANALYZE` itself). A restore test on 2026-12-20 into a scratch database (`pg_restore` exit 0 in 3 min 34 s) found the effects of `016` in place (country `RU` with `fts_config` `russian`, one `official_sources` row, `documents.source_doc_id` filled in all 1,136,605 rows, `consolidated_codes.country_id` filled in 23 of 23 rows) and the comment on `consolidated_codes.source`; running `016_schema_generalisation.sql` again on it changed no row.
 
 The article corrections `005`–`012` are already applied in this archive, so it cannot reproduce the unmodified 2026-02-11 rows of `code_article_versions`; only the 2026-02-11 archive can.
 

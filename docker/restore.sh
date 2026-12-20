@@ -11,7 +11,7 @@
 # The script will:
 #   1. Validate the backup archive
 #   2. Extract the archive
-#   3. Restore PostgreSQL database
+#   3. Restore PostgreSQL database and gather its planner statistics (ANALYZE)
 #   4. Restore Qdrant collection
 #   5. Verify the restore was successful
 
@@ -245,6 +245,15 @@ restore_postgresql() {
 
     log_info "Cleaning up dump copy inside container..."
     MSYS_NO_PATHCONV=1 docker exec ${POSTGRES_CONTAINER} rm -f /tmp/law7.dump
+
+    # pg_restore loads no planner statistics; without them every query is
+    # planned blind until autovacuum reaches the tables.
+    log_info "Gathering planner statistics (ANALYZE)..."
+    if ! docker exec ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -v ON_ERROR_STOP=1 -c "ANALYZE;"; then
+        log_error "ANALYZE failed on database ${POSTGRES_DB}; the data is restored but has no planner statistics."
+        log_info "Run it by hand: docker exec ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -c 'ANALYZE;'"
+        exit 1
+    fi
 
     log_success "PostgreSQL restore completed."
 }
