@@ -1015,6 +1015,11 @@ def test_report_gives_not_served_and_not_measured_shares_over_the_measured_docum
     assert first["not_served_wilson_95"] == pytest.approx(cs.wilson_interval(1, 4))
     assert first["not_measured_share"] == pytest.approx(0.25)
     assert first["not_measured_wilson_95"] == pytest.approx(cs.wilson_interval(1, 4))
+    # A stratum where the two counts differ: each share is taken from its own count.
+    federal_row = rows[("0001", 2024)]
+    assert federal_row["not_served_share"] == 1.0
+    assert federal_row["not_measured_share"] == 0.0
+    assert federal_row["not_measured_wilson_95"] == pytest.approx(cs.wilson_interval(0, 2))
 
     # The existing keys keep their values.
     assert share(result["overall_served"]) == pytest.approx((750 + 1000 + 0) / 2500)
