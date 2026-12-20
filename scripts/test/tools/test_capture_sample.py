@@ -950,6 +950,114 @@ def test_report_splits_not_measured_by_reason_with_gost_94_on_its_own_line():
     json.dumps(result, default=str)
 
 
+class OutcomeStore(Store):
+    """A store whose outcomes are given per document, for the arithmetic of the report."""
+
+    def __init__(self, strata, outcomes):
+        super().__init__(strata)
+        self._outcomes = outcomes
+
+    def outcomes(self, ids, verifier_id, version):
+        return {i: self._outcomes[i] for i in ids if i in self._outcomes}
+
+
+def _shares_fixture():
+    # (block, year, population): outcomes of the sampled documents
+    plan = {
+        ("5000", 2024, 1000): [
+            ("content_bound", None),
+            ("content_bound", None),
+            ("not_measured", "digest_algorithm_unsupported"),
+            ("not_served", "signature_not_served"),
+            ("failed", None),  # no outcome: in neither numerator nor denominator
+        ],
+        ("5000", 2025, 1000): [("content_bound", None), ("content_bound", None)],
+        ("0001", 2024, 500): [("not_served", "signature_not_served")] * 2,
+    }
+    strata, documents, outcomes = [], [], {}
+    for (block, year, population), kinds in plan.items():
+        strata.append(cs.Stratum(block, year, population))
+        for rank, outcome in enumerate(kinds, 1):
+            doc_id = f"00000000-0000-0000-0000-{len(documents) + 1:012d}"
+            eo = f"{block}{year}0101{len(documents) + 1:04d}"
+            documents.append(cs.SampleDocument(doc_id, eo, block, year, rank))
+            outcomes[doc_id] = outcome
+    return OutcomeStore(strata, outcomes), strata, documents
+
+
+def test_report_gives_not_served_and_not_measured_shares_over_the_measured_documents():
+    store, strata, documents = _shares_fixture()
+    result = cs.report(store, strata, documents)
+
+    def share(estimate):
+        return estimate["proportion"]
+
+    # Population-weighted over the measured documents (served or 404); the failed one is out.
+    assert share(result["overall_not_served"]) == pytest.approx((1000 / 4 + 500 * 1) / 2500)
+    assert share(result["overall_not_measured"]) == pytest.approx((1000 / 4) / 2500)
+    regional, federal = result["by_class"]["regional"], result["by_class"]["federal"]
+    assert share(regional["not_served"]) == pytest.approx(0.125)
+    assert share(regional["not_measured"]) == pytest.approx(0.125)
+    assert share(federal["not_served"]) == pytest.approx(1.0)
+    assert share(result["by_year"]["2024"]["not_served"]) == pytest.approx(750 / 1500)
+    assert share(result["by_year"]["2024"]["not_measured"]) == pytest.approx(250 / 1500)
+    # The same denominator as served: served and not served add up to the whole.
+    assert share(result["overall_served"]) + share(result["overall_not_served"]) == (
+        pytest.approx(1.0)
+    )
+    for est in (result["overall_not_served"], result["overall_not_measured"]):
+        assert est["n"] == 8 and est["population_covered"] == 2500
+        assert est["interval"][0] < est["proportion"] < est["interval"][1]
+
+    rows = {(r["block"], r["year"]): r for r in result["strata"]}
+    first = rows[("5000", 2024)]
+    assert first["not_served_share"] == pytest.approx(0.25)
+    assert first["not_served_wilson_95"] == pytest.approx(cs.wilson_interval(1, 4))
+    assert first["not_measured_share"] == pytest.approx(0.25)
+    assert first["not_measured_wilson_95"] == pytest.approx(cs.wilson_interval(1, 4))
+
+    # The existing keys keep their values.
+    assert share(result["overall_served"]) == pytest.approx((750 + 1000 + 0) / 2500)
+    assert share(result["overall_content_bound"]) == pytest.approx((500 + 1000 + 0) / 2500)
+    assert share(regional["served"]) == pytest.approx(0.875)
+    assert share(regional["content_bound"]) == pytest.approx(0.75)
+    assert share(federal["served"]) == 0.0 and share(federal["content_bound"]) == 0.0
+    assert first["served_share"] == pytest.approx(0.75)
+    assert first["content_bound_of_measured"] == pytest.approx(0.5)
+    assert first["served_wilson_95"] == pytest.approx(cs.wilson_interval(3, 4))
+    assert result["totals"] == {
+        "content_bound": 4, "not_bound": 0, "not_measured": 1, "not_served": 3,
+        "failed": 1, "pending": 0,
+    }  # fmt: skip
+    assert set(result) == {
+        "verifier", "capture", "measured_at", "strata", "overall_served",
+        "overall_content_bound", "overall_not_served", "overall_not_measured", "by_class",
+        "by_year", "totals", "not_measured_by_reason", "not_bound_by_reason",
+    }  # fmt: skip
+    for group in (*result["by_class"].values(), *result["by_year"].values()):
+        assert set(group) == {"served", "content_bound", "not_served", "not_measured"}
+    json.dumps(result, default=str)
+
+
+def test_a_share_of_zero_has_a_valid_interval():
+    store, strata, documents = _shares_fixture()
+    result = cs.report(store, strata, documents)
+    # 2025: one stratum with neither not served nor not_measured; federal: no not_measured.
+    for est in (
+        result["by_year"]["2025"]["not_served"],
+        result["by_year"]["2025"]["not_measured"],
+        result["by_class"]["federal"]["not_measured"],
+    ):
+        assert est["proportion"] == 0.0
+        assert est["effective_n"] == 2.0  # zero variance: the measured documents
+        assert est["interval"] == pytest.approx(cs.wilson_interval(0, 2))
+        low, high = est["interval"]
+        assert low == 0.0 and 0.0 < high < 1.0
+    row = {(r["block"], r["year"]): r for r in result["strata"]}[("5000", 2025)]
+    assert row["not_served_share"] == 0.0 and row["not_measured_share"] == 0.0
+    assert row["not_served_wilson_95"] == pytest.approx(cs.wilson_interval(0, 2))
+
+
 def test_reason_labels():
     assert cs.reason_label("signature_not_served", None) == "signature_not_served"
     assert cs.reason_label("digest_algorithm_unsupported", "1.2.643.7.1.1.2.3") == (
@@ -1453,4 +1561,4 @@ def test_refetch_from_the_command_line_writes_one_jsonl_line_per_document(
     assert code == 0
     [line] = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
     assert (line["pdf_hash"], line["sig_hash"], line["check"]) == ("same", "same", "existing")
-    assert line["capture"] == "law7.capture_sample@0.1.2"
+    assert line["capture"] == "law7.capture_sample@0.1.3"
