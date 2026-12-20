@@ -135,3 +135,38 @@ def test_check_backup_still_reports_a_missing_template(tmp_path):
     check = _check_required_files(archive)
     assert check.returncode == 1
     assert "[MISSING] .env.example" in check.stdout + check.stderr
+
+
+def _db_stats(tmp_path: Path) -> subprocess.CompletedProcess:
+    """Runs the real get_db_stats with docker and curl answering as the services would."""
+    lib = tmp_path / "backup_lib.sh"
+    lib.write_text(_without_main_call(DOCKER / "backup.sh"), encoding="utf-8")
+    shims = tmp_path / "bin"
+    shims.mkdir()
+    # psql -t prints the count with leading spaces; the collection info is one JSON line.
+    (shims / "docker").write_text(
+        "#!/bin/sh\ncase \"$*\" in\n"
+        "  *documents*) echo '  1136605';;\n"
+        "  *code_article_versions*) echo '    6234';;\n"
+        "  *) exit 97;;\nesac\n"
+    )
+    (shims / "curl").write_text(
+        "#!/bin/sh\necho '{\"result\":{\"status\":\"green\",\"indexed_vectors_count\":0,"
+        "\"points_count\":265,\"segments_count\":4},\"status\":\"ok\"}'\n"
+    )
+    for tool in ("docker", "curl"):
+        (shims / tool).chmod(0o755)
+    return subprocess.run(
+        ["bash", "-c", 'source "$1"\nget_db_stats', "bash", str(lib)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": str(shims) + os.pathsep + os.environ.get("PATH", "")},
+    )
+
+
+def test_db_stats_prints_only_the_counts_line(tmp_path):
+    """The README table is built from this stdout: a log line in it broke every row."""
+    run = _db_stats(tmp_path)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout == "1136605|6234|265\n"
+    assert "Gathering database statistics" in run.stderr

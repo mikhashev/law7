@@ -170,7 +170,9 @@ backup_qdrant() {
 }
 
 get_db_stats() {
-    log_info "Gathering database statistics..."
+    # Its stdout is the "documents|articles|points" line create_readme reads, so the
+    # log line goes to stderr.
+    log_info "Gathering database statistics..." >&2
 
     # Get document count
     local doc_count=$(docker exec ${POSTGRES_CONTAINER} psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -t -c "SELECT COUNT(*) FROM documents;")
@@ -182,7 +184,8 @@ get_db_stats() {
 
     # Get Qdrant point count
     local qdrant_info=$(curl -s "${QDRANT_URL}/collections/${QDRANT_COLLECTION}")
-    local point_count=$(echo "$qdrant_info" | grep -oP '"points":[0-9]+' | grep -oP '[0-9]+' || echo "N/A")
+    # The collection info reports the number of points as "points_count".
+    local point_count=$(echo "$qdrant_info" | grep -oE '"points_count":[0-9]+' | grep -oE '[0-9]+' || echo "N/A")
 
     echo "${doc_count}|${article_count}|${point_count}"
 }
