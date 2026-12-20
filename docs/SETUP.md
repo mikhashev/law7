@@ -32,27 +32,27 @@ for its contents.
 
 | Property | Value |
 |----------|-------|
-| **File** | `law7_backup_20261220_124603.tar.gz` |
-| **Size** | 233,747,042 bytes |
-| **SHA256** | `8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd` |
-| **Taken** | 2026-12-20 05:46 UTC by `docker/backup.sh` from the working database (the time in the file name is UTC+7) |
-| **Download** | [Google Drive](https://drive.google.com/file/d/1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v/view?usp=sharing) |
+| **File** | `law7_backup_20261220_145012.tar.gz` |
+| **Size** | 238,992,896 bytes |
+| **SHA256** | `d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa` |
+| **Taken** | 2026-12-20 07:50 UTC by `docker/backup.sh` from the working database (the time in the file name is UTC+7) |
+| **Download** | [Google Drive](https://drive.google.com/file/d/13EvWy8XcA1Ao183rxLaNY-Vx-1LMIFoS/view?usp=sharing) |
 
 Or download it from the command line into `docker/backups/`, where `docker/restore.sh` looks for it:
 
 ```bash
 mkdir -p docker/backups
-curl -fL -o docker/backups/law7_backup_20261220_124603.tar.gz \
-  "https://drive.usercontent.google.com/download?id=1ZeV_6_L2f4NbQwovVmmSO247kka6OB_v&export=download&confirm=t"
+curl -fL -o docker/backups/law7_backup_20261220_145012.tar.gz \
+  "https://drive.usercontent.google.com/download?id=13EvWy8XcA1Ao183rxLaNY-Vx-1LMIFoS&export=download&confirm=t"
 ```
 
 The SHA256 identifies the raw `.tar.gz` archive as distributed, **before** any local migration
-is applied. Check it before restoring; each command prints `law7_backup_20261220_124603.tar.gz: OK`:
+is applied. Check it before restoring; each command prints `law7_backup_20261220_145012.tar.gz: OK`:
 
 ```bash
 cd docker/backups
-echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | sha256sum -c -        # Linux / Git Bash / WSL
-echo "8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd  law7_backup_20261220_124603.tar.gz" | shasum -a 256 -c -   # macOS
+echo "d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa  law7_backup_20261220_145012.tar.gz" | sha256sum -c -        # Linux / Git Bash / WSL
+echo "d9e8b9f4771c58702baac2c91d5327161bbe98bc667e6db4d17d0457c3417cfa  law7_backup_20261220_145012.tar.gz" | shasum -a 256 -c -   # macOS
 cd ../..
 ```
 
@@ -60,6 +60,14 @@ cd ../..
 This archive passed it before publication, personal data guard included: it holds the hashes and
 keys of the signature sample (issue [#104](https://github.com/mikhashev/law7/issues/104)), no
 signature or PDF bytes, and signer fields only from the allowlist of [SCOPE.md](SCOPE.md) §1.4.
+It already holds every post-restore migration its predecessors need, `016` included, so nothing is
+applied after restoring it.
+
+The archive `law7_backup_20261220_124603.tar.gz` (SHA256
+`8624cca3cb4c64038894b78a7c32951561201d1585c0498499eea85080bbe5bd`), taken on 2026-12-20 at
+05:46 UTC, is superseded by this one: it was taken before migration 016. If you have it, restore
+it the same way and apply only `016`, then `VACUUM`
+([BACKUP_RESTORE.md](BACKUP_RESTORE.md#the-superseded-2026-12-20-archive-124603)).
 
 The earlier archive `law7_backup_20260211_014519.tar.gz` (SHA256
 `70a1d8fc6b27b67ad7f12f03f017d02b5f68a0c895447159039800965895f8b2`) was withdrawn on 2026-12-18
@@ -91,18 +99,17 @@ cp docker/.env.example docker/.env
 # 3. Start Docker services and restore the backup
 cd docker
 docker compose up -d --wait
-./restore.sh law7_backup_20261220_124603
+./restore.sh law7_backup_20261220_145012
 cd ..
 
-# 4. Apply the one post-restore SQL migration this archive needs: 016 generalises the schema
-#    (Bash / Git Bash / WSL). It locks documents for several minutes: run it before connecting a client.
-docker exec -i law7-postgres psql -U law7 -d law7 -v ON_ERROR_STOP=1 < docker/postgres/migrations/016_schema_generalisation.sql
-docker exec law7-postgres psql -U law7 -d law7 -c "VACUUM (PARALLEL 0, ANALYZE) documents;"
-#    The archive already holds 003-004 (schema alignment), 005-012 (audited article fixes),
-#    013-014 (provenance) and 015 (numbers from a commercial copy dropped).
-#    The withdrawn 2026-02-11 archive needs, before 016, 003_consolidated_codes_official_acts.sql,
-#    004_consolidated_codes_referents.sql, 013_source_provenance.sql, 014_signature_check_reason.sql
-#    and 015_drop_commercial_article_numbers.sql: see docs/BACKUP_RESTORE.md, "Post-Restore Migrations".
+# 4. No post-restore SQL migration and no VACUUM: the archive already holds 003-004 (schema
+#    alignment), 005-012 (audited article fixes), 013-014 (provenance), 015 (numbers from a
+#    commercial copy dropped) and 016 (schema generalisation).
+#    The superseded 2026-12-20 archive law7_backup_20261220_124603 needs 016, then VACUUM.
+#    The withdrawn 2026-02-11 archive needs 003_consolidated_codes_official_acts.sql,
+#    004_consolidated_codes_referents.sql, 013_source_provenance.sql, 014_signature_check_reason.sql,
+#    015_drop_commercial_article_numbers.sql and 016_schema_generalisation.sql, then VACUUM:
+#    see docs/BACKUP_RESTORE.md, "Post-Restore Migrations".
 
 # 5. Build and start the MCP server
 npm ci && npm run build && npm start
