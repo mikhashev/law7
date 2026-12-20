@@ -502,3 +502,180 @@ def test_auto_source_tries_the_next_source_when_the_first_serves_nothing():
     importer.fetch_pravo_html.assert_called_once_with("102074279")
     assert result["status"] == "error"
     importer.save_base_articles.assert_not_called()
+
+
+# --- issue #184: uppercase headings, noise inside bodies, government page carry-over --------
+
+
+def test_live_upk_article_72_drops_uppercase_section_and_chapter_headings():
+    articles = _by_number(_parse_fixtures("UPK_RF", "kremlin_upk_page11_art72_excerpt.html"))
+    assert articles["72"]["article_text"].endswith("частью первой статьи 69 настоящего Кодекса.")
+    assert "РАЗДЕЛ III" not in articles["72"]["article_text"]
+    assert "ГЛАВА 10" not in articles["72"]["article_text"]
+    assert articles["73"]["article_text"].startswith("1.\xa0При производстве по уголовному делу")
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "РАЗДЕЛ III. ДОКАЗАТЕЛЬСТВА И ДОКАЗЫВАНИЕ",
+        "ГЛАВА 10. ДОКАЗАТЕЛЬСТВА",
+        "ПОДРАЗДЕЛ 1. ОСНОВЫ",
+        "Глава 1 Общие положения",
+        "§ 1 Общие положения",
+        "§ 1.1. Общие положения",
+    ],
+)
+def test_uppercase_structural_heading_between_articles_is_filtered(heading):
+    articles = _by_number(_kremlin(HEADING, _part(1), heading, *NEXT))
+    assert (articles["5"]["article_text"], articles["6"]["article_text"]) == (_part(1), NEXT[1])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Разделом III определены общие положения.",
+        "Глава 10 настоящего Кодекса определяет порядок участия.",
+        "Глава 10.1 настоящего Кодекса определяет порядок участия.",
+        "Глава 12 Налогового кодекса Российской Федерации определяет порядок.",
+        "Раздел 2.1 настоящего Кодекса устанавливает правила.",
+        "§ 1.1 применяется к отношениям сторон.",
+        "Раздел имущества супругов производится в судебном порядке.",
+    ],
+)
+def test_body_starting_with_heading_like_word_is_kept(body):
+    assert _by_number(_kremlin(HEADING, body, *NEXT))["5"]["article_text"] == body
+
+
+@pytest.mark.parametrize("parser", PARSERS)
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Информационные ресурсы государства подлежат охране.",
+        "Правительство России;",
+        "10, 20, 30, 40, 50, 60, 70, 80, 90.",
+        "2. Срок составляет три года. (В редакции Федерального закона от 30.12.2015 № 440-ФЗ)",
+        "Официальный портал правовой информации является государственной системой.",
+        "Официальный сайт президента России публикует акты.",
+    ],
+)
+def test_article_body_matching_noise_filters_is_kept(parser, body):
+    assert _parse(parser, f"<p>{HEADING}</p><p>{body}</p>")["articles"][0]["article_text"] == body
+
+
+UI_PATTERN_SAMPLES = (
+    "Поделиться",
+    "Telegram",
+    "Telegram-канал",
+    "Скопировать ссылку",
+    "Переслать на почту",
+    "Распечатать",
+    "Прямая ссылка на материал: http://kremlin.ru/acts/bank/17643",
+    "http://kremlin.ru/acts/bank/17643",
+    "или по банку документов",
+    "События",
+    "О портале",
+    "Найти документ",
+    "Официальные сетевые ресурсы",
+    "Информационные ресурсы",
+    "Название документа или его номер",
+    "Федеральный закон",
+    "Дата вступления в силу: 01.07.2002",
+    "или дата принятия: 18.12.2001",
+    "Введите запрос",
+    "Официальный портал правовой информации http://pravo.gov.ru",
+    "2026 год.",
+    "Администрация Президента России, 2026 год",
+    "Официальный сайт президента России kremlin.ru",
+    "Для СМИ",
+    "Специальная версия для людей с ограниченными возможностями",
+    "Правовая и техническая информация",
+    "Конституция России",
+    "Обратиться к Президенту",
+    "Президент России — гражданам школьного возраста",
+    "Виртуальный тур по Кремлю",
+    "Владимир Путин — личный сайт",
+    "Дикая природа России",
+    "Путин. 20 лет",
+    "Написать в редакцию",
+    "Creative Commons Attribution 4.0 International",
+    "Все материалы сайта доступны по лицензии: Creative Commons",
+    "Электронная почта адресата",
+    "Отправить",
+    "Текст",
+    "Предыдущая",
+    "Показать следующую страницу документа",
+    "Show next page",
+    "Просмотр отправляемого сообщения",
+    "Следующая новость",
+    "Код для вставки в блог: <iframe>",
+)
+
+
+def test_every_ui_pattern_matches_a_standalone_ui_line_and_is_filtered():
+    import re
+
+    assert len(UI_PATTERN_SAMPLES) == len(module._UI_PATTERNS)
+    for pattern, sample in zip(module._UI_PATTERNS, UI_PATTERN_SAMPLES):
+        assert re.fullmatch(pattern, sample, re.IGNORECASE), (pattern, sample)
+        parsed = _parse("parse_pravo_html", f"<p>{HEADING}</p><p>Текст.</p><p>{sample}</p>")
+        assert parsed["articles"][0]["article_text"] == "Текст.", sample
+
+
+def _parse_government_fixtures(*names):
+    pages = [(FIXTURES / name).read_text(encoding="utf-8") for name in names]
+    with BaseCodeImporter() as importer:
+        return importer.parse_government_html(pages, "BK_RF")
+
+
+def test_government_parser_deduplicates_page_join_overlap():
+    articles = _by_number(
+        _parse_government_fixtures(
+            "government_bk_page1_excerpt.html",
+            "government_bk_page2_excerpt.html",
+        )
+    )
+    art6 = articles["6"]["article_text"]
+    assert "юченной в рамках его бюджетных полномочий" in art6
+    assert art6.count("юченной в рамках его бюджетных полномочий") == 1
+    assert "взаимоотношения между публично-правовыми образованиями" in art6
+    assert "взаимоотношения между публич\n\n" not in art6
+    assert articles["7"]["article_text"]
+
+
+def test_government_parser_keeps_article_when_heading_repeats_across_pages():
+    articles = _by_number(
+        _parse_government_fixtures(
+            "government_bk_page6_excerpt.html",
+            "government_bk_page7_excerpt.html",
+        )
+    )
+    art39 = articles["39"]["article_text"]
+    assert art39.startswith("Доходы бюджетов формируются")
+    assert art39.endswith("(Статья в редакции Федерального закона от\xa026.04.2007\xa0№\xa063-ФЗ)")
+    assert "закона от" not in art39.splitlines()[0]
+    assert len(art39) > 200
+
+
+def test_government_parser_keeps_first_line_when_repeated_heading_shares_element(caplog):
+    page1 = (
+        '<div class="reader_article_body">'
+        "<p>Статья 38. Предыдущая статья</p>"
+        "<p>Текст предыдущей статьи.</p>"
+        "<p>Статья 39. Повторяемый заголовок</p>"
+        "</div>"
+    )
+    page2 = (
+        '<div class="reader_article_body">'
+        "<p>Статья 39. Повторяемый заголовок<br/>1. Первый пункт.</p>"
+        "<p>2. Второй пункт.</p>"
+        "</div>"
+    )
+    with caplog.at_level("WARNING", logger=module.__name__):
+        with BaseCodeImporter() as importer:
+            parsed = importer.parse_government_html([page1, page2], "BK_RF")
+
+    articles = _by_number(parsed)
+    assert articles["39"]["article_text"] == "1. Первый пункт.\n\n2. Второй пункт."
+    assert parsed["headings_without_body"] == []
+    assert "heading without body" not in caplog.text
