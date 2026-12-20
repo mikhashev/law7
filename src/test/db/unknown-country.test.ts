@@ -3,8 +3,9 @@
  * filter, so query-laws and get-statistics answered for every country.
  *
  * `pg` is mocked: the real postgres.ts and the real tools run against an
- * in-memory fake whose `countries` table holds only `ru`. No test here opens a
- * database connection.
+ * in-memory fake whose `countries` table holds only `RU`, with its text search
+ * configuration (`fts_config`, migration 016). No test here opens a database
+ * connection.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -43,14 +44,30 @@ import {
   getStatisticsTool,
 } from '../../tools/get-statistics.js';
 
-type Country = { id: number; code: string };
+type Country = { id: number; code: string; fts_config: string };
+
+/** The text search configurations the fake PostgreSQL lists in pg_ts_config. */
+const INSTALLED_FTS_CONFIGS = ['english', 'russian', 'simple'];
 
 /** Point the mocked pool at a fake database holding the given countries. */
-function fakeDatabase(countries: Country[] = [{ id: 1, code: 'ru' }]): void {
+function fakeDatabase(countries: Country[] = [{ id: 1, code: 'RU', fts_config: 'russian' }]): void {
   poolQuery.mockImplementation(async (text: string, params: unknown[] = []) => {
-    if (text.includes('FROM countries WHERE')) {
-      const wanted = String(params[0]).toLowerCase();
-      const rows = countries.filter((c) => c.code.toLowerCase() === wanted).map((c) => ({ id: c.id }));
+    if (text.includes('FROM countries WHERE code = $1')) {
+      const rows = countries.filter((c) => c.code === params[0]).map((c) => ({ id: c.id }));
+      return { rows, rowCount: rows.length };
+    }
+    if (text.includes('FROM countries WHERE id = $1')) {
+      const rows = countries.filter((c) => c.id === params[0]).map((c) => ({ fts_config: c.fts_config }));
+      return { rows, rowCount: rows.length };
+    }
+    if (text.includes('SELECT code, fts_config::text AS fts_config FROM countries')) {
+      const rows = countries
+        .map((c) => ({ code: c.code, fts_config: c.fts_config }))
+        .sort((a, b) => a.code.localeCompare(b.code));
+      return { rows, rowCount: rows.length };
+    }
+    if (text.includes('FROM pg_ts_config')) {
+      const rows = INSTALLED_FTS_CONFIGS.includes(String(params[0])) ? [{ '?column?': 1 }] : [];
       return { rows, rowCount: rows.length };
     }
     if (text.includes('SELECT code FROM countries')) {
@@ -105,7 +122,7 @@ describe('unknown country_code (issue #172)', () => {
     });
 
     it('keeps the filter for a country whose id is 0', async () => {
-      fakeDatabase([{ id: 0, code: 'zz' }]);
+      fakeDatabase([{ id: 0, code: 'ZZ', fts_config: 'russian' }]);
 
       await searchDocuments('налог', 10, undefined, 'ZZ');
 
@@ -115,6 +132,8 @@ describe('unknown country_code (issue #172)', () => {
     });
 
     it('keeps the filter for a country_id of 0', async () => {
+      fakeDatabase([{ id: 0, code: 'ZZ', fts_config: 'russian' }]);
+
       await searchDocuments('налог', 10, 0);
 
       const [search] = documentQueries();

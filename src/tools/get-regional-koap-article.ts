@@ -95,10 +95,12 @@ export async function executeGetRegionalKoapArticle(input: GetRegionalKoapArticl
   }
 
   // NOTE: `regional_code_articles` has NO `region_name` column - the region and code
-  // names live in `regional_codes`, which keys its country as `country_id` ('RUS'),
-  // not `country_code`. The previous query selected non-existent columns and spliced
-  // `ORDER BY ... LIMIT 1` into its AND-joined WHERE list, so it could only ever throw.
-  const params: any[] = ['RU', region_id, koapCodeId, article_number];
+  // names live in `regional_codes`. The previous query selected non-existent columns and
+  // spliced `ORDER BY ... LIMIT 1` into its AND-joined WHERE list, so it could only ever
+  // throw. No country is written here: region_id and code_id name the code, and the
+  // article's own country_id is passed through to the join, so the names come from the
+  // same country's row (ADR 0004, issue #110).
+  const params: any[] = [region_id, koapCodeId, article_number];
   let versionClause = 'AND a.is_current = true';
   if (version_date) {
     params.push(version_date);
@@ -116,12 +118,12 @@ export async function executeGetRegionalKoapArticle(input: GetRegionalKoapArticl
       rc.code_name
     FROM regional_code_articles a
     LEFT JOIN regional_codes rc
-      ON rc.region_id = a.region_id
+      ON rc.country_id = a.country_id
+     AND rc.region_id = a.region_id
      AND rc.code_id = a.code_id
-    WHERE a.country_code = $1
-      AND a.region_id = $2
-      AND a.code_id = $3
-      AND a.article_number = $4
+    WHERE a.region_id = $1
+      AND a.code_id = $2
+      AND a.article_number = $3
       ${versionClause}
     ORDER BY a.version_date DESC
     LIMIT 1

@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { getDocumentByEoNumber } from '../db/postgres.js';
+import { formatDocumentId } from './document-id.js';
 
 // Input schema for get-law tool
 export const GetLawInputSchema = z.object({
@@ -27,7 +28,7 @@ function formatDocument(doc: any, includeContent: boolean): string {
 
   // Metadata
   parts.push('## Metadata');
-  parts.push(`- **ID**: ${doc.eo_number}`);
+  parts.push(`- **ID**: ${formatDocumentId(doc.eo_number)}`);
   parts.push(`- **Database ID**: ${doc.id}`);
 
   if (doc.document_number) {

@@ -92,6 +92,25 @@ describe('get-law tool', () => {
       text_hash: 'abc123',
     };
 
+    it('prints a missing eoNumber as none, never as null (ADR 0004 G6)', async () => {
+      vi.mocked(getDocumentByEoNumber).mockResolvedValue({ ...mockDocument, eo_number: null } as any);
+
+      const result = await executeGetLaw({ eo_number: '0001202601170001', include_content: false });
+
+      expect(result).toContain(
+        '- **ID**: none (no publication.pravo.gov.ru eoNumber; get-law cannot retrieve this document)'
+      );
+      expect(result).not.toContain('null');
+    });
+
+    it('prints an eoNumber exactly as stored', async () => {
+      vi.mocked(getDocumentByEoNumber).mockResolvedValue(mockDocument as any);
+
+      const result = await executeGetLaw({ eo_number: '0001202601170001', include_content: false });
+
+      expect(result).toContain('## Metadata\n- **ID**: 0001202601170001\n- **Database ID**: doc-id-1');
+    });
+
     it('should return formatted document when found', async () => {
       vi.mocked(getDocumentByEoNumber).mockResolvedValue(mockDocument as any);
 
