@@ -39,6 +39,7 @@ class VersionInfo:
     is_current: bool
     is_repealed: bool
     text_hash: str = ""
+    repealed_date: Optional[date] = None
 
 
 @dataclass
@@ -317,7 +318,8 @@ class VersionManager:
                 amendment_eo_number,
                 is_current,
                 is_repealed,
-                text_hash
+                text_hash,
+                repealed_date
             FROM code_article_versions
             WHERE code_id = :code_id
             AND article_number = :article_number
@@ -341,6 +343,7 @@ class VersionManager:
                         is_current=row[2],
                         is_repealed=row[3] or False,
                         text_hash=row[4] or "",
+                        repealed_date=row[5],
                     )
                     chain.versions.append(version_info)
                     if row[2]:  # is_current

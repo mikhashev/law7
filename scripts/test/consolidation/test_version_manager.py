@@ -211,13 +211,9 @@ class TestGetCurrentVersion:
 
         assert snapshot is None
 
-    @pytest.mark.skip(reason="Source code bug: VersionInfo missing repealed_date field")
     @patch("country_modules.russia.consolidation.version_manager.get_db_connection")
     def test_get_current_version_cached(self, mock_get_conn):
         """Test that current version can come from cache."""
-        # NOTE: This test is skipped because _version_info_to_snapshot
-        # tries to access version_info.repealed_date which doesn't exist
-        # on the VersionInfo dataclass
         manager = VersionManager()
         cache_key = "TK_RF:123"
         chain = AmendmentChain(article_number="123")
@@ -235,6 +231,28 @@ class TestGetCurrentVersion:
         # Should not call database (mock not called)
         mock_get_conn.assert_not_called()
         assert snapshot is not None
+
+    @patch("country_modules.russia.consolidation.version_manager.get_db_connection")
+    def test_cached_repealed_version_carries_repealed_date(self, mock_get_conn):
+        """A cached repealed version passes its repealed_date into the snapshot."""
+        manager = VersionManager()
+        cache_key = "TK_RF:456"
+        chain = AmendmentChain(article_number="456")
+        chain.current_version = VersionInfo(
+            article_number="456",
+            version_date=date(2025, 3, 1),
+            amendment_eo_number="cached-repeal",
+            is_current=True,
+            is_repealed=True,
+            repealed_date=date(2025, 6, 1),
+        )
+        manager.cache[cache_key] = chain
+
+        snapshot = manager.get_current_version("TK_RF", "456")
+
+        mock_get_conn.assert_not_called()
+        assert snapshot is not None
+        assert snapshot.repealed_date == date(2025, 6, 1)
 
 
 class TestGetVersionOnDate:
@@ -287,8 +305,8 @@ class TestGetAmendmentChain:
     def test_get_amendment_chain(self, mock_get_conn):
         """Test getting full amendment chain."""
         mock_rows = [
-            (date(2025, 1, 1), "eo_old", False, False, "hash1"),
-            (date(2026, 1, 1), "eo_new", True, False, "hash2"),
+            (date(2025, 1, 1), "eo_old", False, False, "hash1", None),
+            (date(2026, 1, 1), "eo_new", True, False, "hash2", None),
         ]
         mock_result = MagicMock()
         mock_result.__iter__ = lambda self: iter(mock_rows)
