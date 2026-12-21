@@ -35,6 +35,8 @@ import {
 describe('get-article-version tool', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Migration 016 joins the stored code's country to the ISO code.
+    vi.mocked(getCodeStructure).mockResolvedValue({ code: { code: 'GK_RF', name: 'Гражданский кодекс', short_name: 'ГК РФ', country_id: 1, country_code: 'RU' } } as any);
     // amendment_applications is empty in the live database.
     vi.mocked(getAppliedArticleActNumbers).mockResolvedValue(new Set());
     // Default: the code IS imported (GK_RF holds 551 article rows live).
@@ -101,6 +103,8 @@ describe('get-article-version tool', () => {
   describe('executeGetArticleVersion function - Current version', () => {
     const mockCodeStructure = {
       code: {
+        country_id: 1,
+        country_code: 'RU',
         code: 'GK_RF',
         name: 'Гражданский кодекс',
         short_name: 'ГК РФ',
@@ -355,6 +359,8 @@ describe('get-article-version tool', () => {
   describe('executeGetArticleVersion function - Historical version', () => {
     const mockCodeStructure = {
       code: {
+        country_id: 1,
+        country_code: 'RU',
         code: 'GK_RF',
         name: 'Гражданский кодекс',
         short_name: 'ГК РФ',
@@ -446,6 +452,8 @@ describe('get-article-version tool', () => {
     it('should refuse with "Code not imported" when the code holds no articles at all', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue({
         code: {
+          country_id: 1,
+          country_code: 'RU',
           code: 'KAS_RF',
           name: 'Кодекс административного судопроизводства',
           short_name: 'КАС РФ',
@@ -525,6 +533,8 @@ describe('get-article-version tool', () => {
   describe('Historical queries without real history (tool honesty)', () => {
     const mockCodeStructure = {
       code: {
+        country_id: 1,
+        country_code: 'RU',
         code: 'UK_RF',
         name: 'Уголовный кодекс',
         short_name: 'УК РФ',
@@ -677,6 +687,8 @@ describe('get-article-version tool', () => {
   describe('Article status badges', () => {
     const mockCodeStructure = {
       code: {
+        country_id: 1,
+        country_code: 'RU',
         code: 'GK_RF',
         name: 'Гражданский кодекс',
         short_name: 'ГК РФ',
@@ -803,6 +815,8 @@ describe('get-article-version tool', () => {
     it('should handle database errors gracefully', async () => {
       vi.mocked(getCodeStructure).mockResolvedValue({
         code: {
+          country_id: 1,
+          country_code: 'RU',
           code: 'GK_RF',
           name: 'Гражданский кодекс',
           short_name: 'ГК РФ',

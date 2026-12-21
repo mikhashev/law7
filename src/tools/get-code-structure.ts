@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   getConsolidatedCode,
@@ -46,7 +47,7 @@ function formatCodeStructure(structure: any, includeArticles: boolean, articleLi
   }
 
   if (code.original_eo_number) {
-    parts.push(`- **Original Law**: ${code.original_eo_number} from ${formatDate(code.original_date)}`);
+    parts.push(`- **Original Law**: ${code.original_eo_number} from ${formatIsoDate(code.original_date)}`);
   }
 
   if (code.official_url) {
@@ -57,7 +58,7 @@ function formatCodeStructure(structure: any, includeArticles: boolean, articleLi
   parts.push(`- **Consolidation Status**: ${code.is_consolidated ? 'Complete' : 'In Progress'}`);
 
   if (code.last_amended_date) {
-    parts.push(`- **Last Amended**: ${formatDate(code.last_amended_date)}`);
+    parts.push(`- **Last Amended**: ${formatIsoDate(code.last_amended_date)}`);
   }
 
   parts.push('');
@@ -87,7 +88,7 @@ function formatCodeStructure(structure: any, includeArticles: boolean, articleLi
         parts.push(`**Title**: ${article.article_title}`);
       }
 
-      parts.push(`**Version Date**: ${formatDate(article.version_date)}`);
+      parts.push(`**Version Date**: ${formatIsoDate(article.version_date)}`);
 
       if (article.amendment_eo_number) {
         parts.push(`**Source Amendment**: ${article.amendment_eo_number}`);
@@ -111,15 +112,6 @@ function formatCodeStructure(structure: any, includeArticles: boolean, articleLi
   }
 
   return parts.join('\n');
-}
-
-/**
- * Format date for display
- */
-function formatDate(date: Date | string | null): string {
-  if (!date) return 'N/A';
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('ru-RU');
 }
 
 /**

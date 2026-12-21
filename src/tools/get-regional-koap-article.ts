@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import { articleNumber, numericString } from './schema-utils.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { query as dbQuery } from '../db/postgres.js';
@@ -39,44 +40,44 @@ function formatKoapArticle(article: any): string {
   const parts: string[] = [];
 
   parts.push(`**${article.code_name || article.code_id}**`);
-  parts.push(`Регион: ${article.region_name || article.region_id}`);
+  parts.push(`Region: ${article.region_name || article.region_id}`);
 
   if (article.chapter_number) {
-    parts.push(`Глава: ${article.chapter_number}`);
+    parts.push(`Chapter: ${article.chapter_number}`);
   }
 
-  parts.push(`Статья ${article.article_number}`);
+  parts.push(`Article ${article.article_number}`);
   if (article.article_title) {
     parts.push(`*${article.article_title}*`);
   }
 
   if (article.version_date) {
-    const date = new Date(article.version_date).toLocaleDateString('ru-RU');
-    parts.push(`Версия от: ${date}`);
+    const date = formatIsoDate(article.version_date);
+    parts.push(`Version Date: ${date}`);
   }
 
   if (!article.is_current) {
-    parts.push(`⚠️ Историческая версия (не действующая)`);
+    parts.push(`⚠️ Historical version (not in force)`);
   }
 
   if (article.status && article.status !== 'active') {
-    parts.push(`Статус: ${article.status}`);
+    parts.push(`Status: ${article.status}`);
   }
 
   if (article.effective_from) {
-    const fromDate = new Date(article.effective_from).toLocaleDateString('ru-RU');
-    parts.push(`Действует с: ${fromDate}`);
+    const fromDate = formatIsoDate(article.effective_from);
+    parts.push(`Effective From: ${fromDate}`);
   }
 
   if (article.effective_until) {
-    const untilDate = new Date(article.effective_until).toLocaleDateString('ru-RU');
-    parts.push(`Действовало до: ${untilDate}`);
+    const untilDate = formatIsoDate(article.effective_until);
+    parts.push(`Effective Until: ${untilDate}`);
   }
 
-  parts.push(`\nТекст статьи:\n${article.article_content}`);
+  parts.push(`\nArticle Text:\n${article.article_content}`);
 
   if (article.source_url) {
-    parts.push(`\nИсточник: ${article.source_url}`);
+    parts.push(`\nSource: ${article.source_url}`);
   }
 
   return parts.join('\n');

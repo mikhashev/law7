@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { formatIsoDate } from '../models/ConsolidatedCode.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { searchDocuments } from '../db/postgres.js';
 import { UnknownCountryCodeError } from '../db/country-errors.js';
@@ -39,16 +40,16 @@ function formatDocument(doc: any): string {
   }
 
   if (doc.document_date) {
-    const date = new Date(doc.document_date).toLocaleDateString('ru-RU');
-    parts.push(`Дата: ${date}`);
+    const date = formatIsoDate(doc.document_date);
+    parts.push(`Date: ${date}`);
   }
 
   if (doc.document_number) {
-    parts.push(`Номер: ${doc.document_number}`);
+    parts.push(`Number: ${doc.document_number}`);
   }
 
   if (doc.full_text) {
-    parts.push(`\nТекст:\n${doc.full_text}`);
+    parts.push(`\nText:\n${doc.full_text}`);
   }
 
   if (doc.pdf_url) {
