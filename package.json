@@ -40,7 +40,7 @@
   "homepage": "https://github.com/mikhashev/law7#readme",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@qdrant/js-client-rest": "^1.19.0",
+    "@qdrant/js-client-rest": "^1.20.0",
     "@types/node": "^22.20.8",
     "dotenv": "^16.4.7",
     "express": "^5.2.1",
